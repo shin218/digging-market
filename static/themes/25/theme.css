@@ -1,0 +1,664 @@
+/* 12/25 크리스마스 마켓 — 필름 사진 같은 따뜻한 아이보리, 입자감, 이탤릭 세리프 소문자, 낮은 채도의 빨강 */
+@import url("/static/fonts/cormorant-garamond.css");
+@import url("/static/fonts/gowun-batang.css");
+
+:root {
+  --brand: #a8453c;
+  --brand-dark: #85342d;
+  --cream: #f6f0e6;
+  --cream-soft: #f1ebe1;
+  --ink: #3a322e;
+  --muted: #8a7f75;
+  --border: #ddd2c3;
+  --radius: 2px;
+  --radius-sm: 2px;
+  --serif: "Cormorant Garamond", "Gowun Batang", serif;
+  --serif-ko: "Gowun Batang", "Cormorant Garamond", serif;
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.23 0 0 0 0 0.2 0 0 0 0 0.18 0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+body {
+  font-family: var(--serif-ko);
+  color: var(--ink);
+}
+
+/* 세리프 숫자는 줄맞춤 숫자로 (기본 옛체 숫자는 1이 I처럼 보임) */
+.item-info .price,
+.price-panel .big,
+.quick-raise button,
+.hero-25__date {
+  font-variant-numeric: lining-nums proportional-nums;
+  font-feature-settings: "lnum" 1, "pnum" 1;
+}
+
+/* 화면 전체에 옅은 필름 입자 */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background-image: var(--grain);
+  opacity: 0.12;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+::-webkit-scrollbar-thumb { background-color: #d6c9b8; }
+::-webkit-scrollbar-thumb:hover { background-color: #a89a88; }
+@supports (-moz-appearance: none) {
+  * { scrollbar-color: #d6c9b8 transparent; }
+}
+input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 3px rgba(168, 69, 60, 0.12); }
+
+/* ---------- 랜딩 히어로 ---------- */
+.hero.hero-25 {
+  position: relative;
+  background:
+    radial-gradient(120% 70% at 70% 20%, rgba(255, 244, 222, 0.9), rgba(255, 244, 222, 0) 60%),
+    var(--cream);
+  border-radius: 0;
+  padding: 22px 24px 30px;
+  overflow: hidden;
+}
+
+.hero-25__top {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--muted);
+  margin: 0 0 18px;
+  letter-spacing: 0.3px;
+}
+
+.hero-25__prints {
+  position: relative;
+  height: 300px;
+  margin: 0 0 6px;
+}
+
+.print {
+  position: absolute;
+  margin: 0;
+  background: #fbf8f2;
+  padding: 9px 9px 30px;
+  box-shadow: 0 1px 2px rgba(58, 50, 46, 0.12), 0 10px 26px rgba(58, 50, 46, 0.14);
+}
+
+.print img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: sepia(0.28) saturate(0.78) contrast(0.92) brightness(1.04);
+}
+
+/* 필름 빛바램 */
+.print::after {
+  content: "";
+  position: absolute;
+  inset: 9px 9px 30px;
+  background:
+    radial-gradient(90% 80% at 50% 45%, rgba(255, 236, 205, 0) 55%, rgba(80, 55, 35, 0.28) 100%),
+    linear-gradient(160deg, rgba(255, 214, 170, 0.18), rgba(255, 214, 170, 0) 50%);
+  pointer-events: none;
+}
+
+.print--a {
+  width: 62%;
+  height: 270px;
+  left: 4%;
+  top: 22px;
+  transform: rotate(-3deg);
+  z-index: 2;
+}
+
+.print--b {
+  width: 48%;
+  height: 190px;
+  right: 2%;
+  top: 0;
+  transform: rotate(4deg);
+}
+
+.hero-25__word {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(56px, 17vw, 76px);
+  line-height: 0.95;
+  letter-spacing: -1px;
+  margin: 0;
+  color: var(--ink);
+}
+
+.hero-25__date {
+  font-family: var(--serif);
+  font-size: 40px;
+  line-height: 1;
+  margin: 2px 0 0;
+  text-align: right;
+  color: var(--ink);
+}
+
+.hero-25__date em {
+  font-style: italic;
+  color: var(--brand);
+  font-size: 52px;
+}
+
+.hero .hero-25__name {
+  font-family: var(--serif-ko);
+  font-weight: 400;
+  font-size: 15px;
+  letter-spacing: 6px;
+  color: var(--ink);
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- 날짜·시간·장소: 이모지 대신 작은 이탤릭 라벨 ---------- */
+.info-row {
+  gap: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin: 0 0 20px;
+}
+
+.info-card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 12px 6px;
+}
+
+.info-card + .info-card { border-left: 1px solid var(--border); }
+
+.info-card > div:first-child { font-size: 0; }
+
+.info-card > div:first-child::before {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.info-card:nth-child(1) > div:first-child::before { content: "date"; }
+.info-card:nth-child(2) > div:first-child::before { content: "time"; }
+.info-card:nth-child(3) > div:first-child::before { content: "place"; }
+
+.info-card .label {
+  color: var(--ink);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+/* =====================================================================
+   안쪽 화면 공통
+   ===================================================================== */
+.content { padding: 18px 20px 28px; }
+
+/* 상단 바: 한글 제목 + 오른쪽에 작은 이탤릭 마켓 표기 */
+.top-nav {
+  border-bottom: 1px solid var(--ink);
+  margin: 0 20px;
+  padding: 18px 0 12px;
+  gap: 12px;
+}
+
+.top-nav::after {
+  content: "fleamarket · 12/25";
+  margin-left: auto;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.top-nav .back {
+  font-family: var(--serif);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.page-title {
+  font-family: var(--serif-ko);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 2px;
+}
+
+.section-title {
+  font-family: var(--serif-ko);
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: var(--ink);
+}
+
+label {
+  color: var(--muted);
+  letter-spacing: 0.5px;
+}
+
+.empty-state {
+  font-family: var(--serif-ko);
+  line-height: 1.8;
+}
+
+/* 버튼 */
+.btn-primary {
+  background: var(--ink);
+  color: var(--cream);
+  font-family: var(--serif-ko);
+  letter-spacing: 1px;
+  border-radius: 2px;
+}
+
+.btn-primary:hover { background: var(--brand-dark); }
+
+.btn-outline {
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+  color: var(--ink);
+}
+
+/* 입력칸: 얇은 선, 살짝 비치는 종이색 */
+input[type="text"],
+input[type="number"],
+input[type="tel"],
+textarea,
+select,
+.select-field {
+  background: rgba(255, 252, 246, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+}
+
+/* 토스트 */
+.toast {
+  background: var(--ink);
+  color: var(--cream);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+  letter-spacing: 0.5px;
+}
+
+/* 컬러 이모지는 빛바랜 톤으로 (상품 사진은 실제 색 그대로) */
+.category-cell > div:first-child {
+  filter: sepia(0.35) saturate(0.7);
+}
+
+.category-cell,
+.stat-card {
+  background: rgba(255, 252, 246, 0.7);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.category-cell span { color: var(--ink); }
+.category-cell-liked span { color: var(--brand); }
+
+.category-cell-liked {
+  background: rgba(168, 69, 60, 0.06);
+  border-color: rgba(168, 69, 60, 0.3);
+}
+
+/* 배지 */
+.auction-badge {
+  background: transparent;
+  color: var(--brand);
+  border: 1px solid var(--brand);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+  font-weight: 400;
+}
+
+.sold-badge {
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+}
+
+/* =====================================================================
+   둘러보기: 필터는 밑줄 탭, 상품은 인화지 카드 2열
+   ===================================================================== */
+.filter-row {
+  gap: 18px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0;
+  margin-bottom: 20px;
+}
+
+.filter-row .tag,
+.filter-row .tag.selectable {
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px solid transparent;
+  border-radius: 0;
+  padding: 8px 0 9px;
+  font-size: 13px;
+  font-family: var(--serif-ko);
+  color: var(--muted);
+}
+
+.filter-row .tag.selectable.active {
+  background: transparent;
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+  font-weight: 700;
+}
+
+.filter-row .tag.selectable:not(.active):hover {
+  color: var(--ink);
+  border-bottom-color: var(--border);
+}
+
+.item-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 14px;
+}
+
+.item-list > .empty-state { grid-column: 1 / -1; }
+
+.item-card {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 7px 7px 12px;
+  background: #fbf8f2;
+  border: none;
+  border-radius: 1px;
+  box-shadow: 0 1px 2px rgba(58, 50, 46, 0.1), 0 6px 16px rgba(58, 50, 46, 0.08);
+  min-width: 0;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.item-card:nth-child(odd) { transform: rotate(-0.7deg); }
+.item-card:nth-child(even) { transform: rotate(0.6deg); }
+
+.item-card:hover {
+  transform: rotate(0deg) translateY(-2px);
+  box-shadow: 0 2px 4px rgba(58, 50, 46, 0.1), 0 12px 24px rgba(58, 50, 46, 0.12);
+  border-color: transparent;
+}
+
+.item-card:active { transform: scale(0.98); }
+
+.item-card .item-thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 0;
+  background: var(--cream-soft);
+}
+
+.item-info { padding: 10px 3px 0; }
+
+.item-info .title {
+  font-family: var(--serif-ko);
+  font-weight: 700;
+  font-size: 13px;
+  gap: 5px;
+}
+
+.item-info .price {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 19px;
+  margin-top: 3px;
+  color: var(--ink);
+}
+
+.item-info .price .price-label {
+  font-family: var(--serif-ko);
+  font-size: 10px;
+}
+
+.item-info .meta {
+  font-size: 11px;
+  margin-top: 1px;
+}
+
+.item-card .like-btn {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  color: var(--ink);
+  background: rgba(251, 248, 242, 0.9);
+  box-shadow: 0 1px 3px rgba(58, 50, 46, 0.15);
+}
+
+.item-card .like-btn:hover { background: #fbf8f2; }
+.item-card .like-btn.liked { color: var(--brand); }
+
+.item-card.is-closed { box-shadow: 0 1px 2px rgba(58, 50, 46, 0.08); }
+
+/* =====================================================================
+   상품 상세 시트
+   ===================================================================== */
+.modal-backdrop { background: rgba(58, 50, 46, 0.45); }
+
+.modal-sheet {
+  background: var(--cream);
+  border-radius: 14px 14px 0 0;
+}
+
+@media (min-width: 600px) {
+  .modal-sheet { border-radius: 4px; }
+}
+
+.modal-close {
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+.modal-close:hover { background: rgba(58, 50, 46, 0.05); }
+
+.detail-media { padding: 4px 6px 6px; }
+
+.detail-image {
+  background: #fbf8f2;
+  padding: 10px 10px 34px;
+  border-radius: 1px;
+  height: 34vh;
+  max-height: 300px;
+  box-shadow: 0 1px 2px rgba(58, 50, 46, 0.12), 0 10px 24px rgba(58, 50, 46, 0.12);
+  transform: rotate(-1deg);
+  margin-bottom: 20px;
+}
+
+.detail-title h3 {
+  font-family: var(--serif-ko);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.3px;
+}
+
+.detail-seller {
+  font-family: var(--serif-ko);
+}
+
+.detail-desc {
+  font-family: var(--serif-ko);
+  line-height: 1.8;
+}
+
+.price-panel {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 14px 2px;
+  margin-bottom: 16px;
+}
+
+.price-panel .big {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 36px;
+  line-height: 1.1;
+}
+
+.price-panel .sub { font-family: var(--serif-ko); }
+
+.buyer-box {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+}
+
+.quick-raise button {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  font-family: var(--serif);
+  font-size: 14px;
+}
+
+.quick-raise button:hover { border-color: var(--ink); }
+
+.bid-history li { border-bottom: 1px solid var(--border); }
+
+.result-box {
+  background: rgba(138, 154, 123, 0.14);
+  color: #4f5d45;
+  border-left: 2px solid #8a9a7b;
+  border-radius: 0;
+  font-family: var(--serif-ko);
+}
+
+.closed-notice {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+}
+
+.stamp {
+  font-family: var(--serif-ko);
+  background: rgba(246, 240, 230, 0.6);
+  border-radius: 4px;
+}
+
+.stamp::before { border-radius: 2px; }
+
+.link-btn { color: var(--brand); font-family: var(--serif-ko); }
+
+/* =====================================================================
+   셀러: 상품 등록 · 내 상품 관리
+   ===================================================================== */
+.seller-card {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 14px 2px;
+  margin-bottom: 18px;
+  font-family: var(--serif-ko);
+}
+
+/* 사진 칸은 비어 있는 인화지처럼 */
+.upload-box {
+  background: #fbf8f2;
+  border: none;
+  border-radius: 1px;
+  outline: 1px dashed #cbbfae;
+  outline-offset: -14px;
+  box-shadow: 0 1px 2px rgba(58, 50, 46, 0.1), 0 8px 20px rgba(58, 50, 46, 0.08);
+  margin-bottom: 18px;
+}
+
+.upload-box .placeholder {
+  font-family: var(--serif-ko);
+  letter-spacing: 1px;
+}
+
+.upload-box .placeholder::after {
+  content: "your little treasure";
+  display: block;
+  margin-top: 4px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+.ai-badge {
+  background: rgba(168, 69, 60, 0.06);
+  color: var(--brand-dark);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+}
+
+.segmented {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+}
+
+.segmented button {
+  border-radius: 1px;
+  font-family: var(--serif-ko);
+}
+
+.segmented button.active {
+  background: var(--ink);
+  color: var(--cream);
+  font-weight: 400;
+}
+
+.field-hint { line-height: 1.6; }
+
+/* my.html 안쪽 <style>보다 우선하도록 .app을 붙임 */
+.app .item-manage-card {
+  background: #fbf8f2;
+  border: none;
+  border-radius: 1px;
+  box-shadow: 0 1px 2px rgba(58, 50, 46, 0.1), 0 6px 16px rgba(58, 50, 46, 0.07);
+  padding: 12px;
+  margin-bottom: 14px;
+  font-family: var(--serif-ko);
+}
+
+.app .item-manage-card .item-thumb { border-radius: 0; }
+
+.app .status-select {
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: rgba(255, 252, 246, 0.85);
+  font-family: var(--serif-ko);
+}
+
+.app .item-manage-actions button { border-radius: 2px; }
+
+.app .edit-item-form { border-top: 1px solid var(--border); }
+
+.state-pill {
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+  font-weight: 400;
+}
+
+.order-box {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+}
+
+/* 접근 불가 안내 */
+.app h2 { font-family: var(--serif-ko); }
+
+/* 필터 칩 이모지도 빛바랜 톤으로 */
+.filter-row .tag { filter: sepia(0.25) saturate(0.75); }

@@ -64,6 +64,7 @@
           disable_session_recording: true,
           before_send: scrubEvent
         });
+        if (cfg.market) window.posthog.register({ market: cfg.market });
         state = 'ready';
         queue.forEach(function (e) { window.posthog.capture(e[0], e[1]); });
         queue = [];

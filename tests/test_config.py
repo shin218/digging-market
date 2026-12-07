@@ -6,16 +6,16 @@ client = TestClient(main.app)
 
 def test_config_without_key_disables_analytics(monkeypatch):
     monkeypatch.delenv("POSTHOG_KEY", raising=False)
-    assert client.get("/api/config").json() == {"posthog_key": "", "posthog_host": ""}
+    body = client.get("/api/config").json()
+    assert body["posthog_key"] == "" and body["posthog_host"] == ""
 
 
 def test_config_with_key_uses_default_host(monkeypatch):
     monkeypatch.setenv("POSTHOG_KEY", "phc_test")
     monkeypatch.delenv("POSTHOG_HOST", raising=False)
-    assert client.get("/api/config").json() == {
-        "posthog_key": "phc_test",
-        "posthog_host": "https://us.i.posthog.com",
-    }
+    body = client.get("/api/config").json()
+    assert body["posthog_key"] == "phc_test"
+    assert body["posthog_host"] == "https://us.i.posthog.com"
 
 
 def test_config_rejects_non_https_host(monkeypatch):
