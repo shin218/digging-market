@@ -9,6 +9,7 @@ import sqlite3
 import uuid
 import base64
 import json
+import html
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Optional
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -29,6 +30,50 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="Digging Market API")
+
+# ---------------------------------------------------------------------------
+# 마켓 설정 — 같은 코드를 MARKET 환경변수로 25일/26일 서비스에 각각 배포한다.
+# 서비스마다 Render Disk(DATA_DIR)가 따로라서 DB도 자동으로 분리된다.
+# ---------------------------------------------------------------------------
+MARKETS = {
+    "digging": {
+        "name": "Digging Market",
+        "short_name": "Digging",
+        "description": "Curated Vinyl & Vintage Market",
+        "theme_color": "#A85A45",
+        "background_color": "#F6EFE7",
+        "event_defaults": {},
+    },
+    "25": {
+        "name": "크리스마스 마켓",
+        "short_name": "크리스마스 마켓",
+        "description": "Fleamarket 12/25",
+        "theme_color": "#161616",
+        "background_color": "#EAE6DF",
+        "event_defaults": {"event_date": "12.25 (금)"},
+    },
+    "26": {
+        "name": "산타 퇴근 후, 플리마켓",
+        "short_name": "산타 퇴근 후",
+        "description": "Santa Off the Clock - Flea Market",
+        "theme_color": "#E8141B",
+        "background_color": "#FFFBF1",
+        "event_defaults": {
+            "event_date": "12.26 (토)",
+            "event_time": "13:00 – 22:00",
+            "event_place": "은평구 응암로21가길 27",
+        },
+    },
+}
+
+
+def current_market_id() -> str:
+    market_id = os.environ.get("MARKET", "").strip()
+    return market_id if market_id in MARKETS else "digging"
+
+
+def current_market() -> dict:
+    return MARKETS[current_market_id()]
 
 app.add_middleware(
     CORSMiddleware,
@@ -497,9 +542,10 @@ DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com"
 def get_client_config():
     key = os.environ.get("POSTHOG_KEY", "").strip()
     host = os.environ.get("POSTHOG_HOST", "").strip().rstrip("/") or DEFAULT_POSTHOG_HOST
+    market = current_market_id()
     if not key or not host.startswith("https://"):
-        return {"posthog_key": "", "posthog_host": ""}
-    return {"posthog_key": key, "posthog_host": host}
+        return {"posthog_key": "", "posthog_host": "", "market": market}
+    return {"posthog_key": key, "posthog_host": host, "market": market}
 
 
 # ---------------------------------------------------------------------------
@@ -514,7 +560,8 @@ def get_event_settings():
     rows = conn.execute("SELECT key, value FROM event_settings").fetchall()
     conn.close()
     settings = {row["key"]: row["value"] for row in rows}
-    return {k: settings.get(k, "") for k in EVENT_SETTING_KEYS}
+    defaults = current_market()["event_defaults"]
+    return {k: settings.get(k) or defaults.get(k, "") for k in EVENT_SETTING_KEYS}
 
 
 class EventSettingsUpdate(BaseModel):
@@ -1388,35 +1435,80 @@ app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
 
+THEMES_DIR = BASE_DIR / "static" / "themes"
+
+
+def render_page(filename: str, status_code: int = 200) -> HTMLResponse:
+    """정적 HTML에 현재 마켓의 이름·색·테마를 입혀서 내려준다."""
+    market_id = current_market_id()
+    market = MARKETS[market_id]
+    page = (BASE_DIR / "static" / filename).read_text(encoding="utf-8")
+    name = html.escape(market["name"])
+
+    page = page.replace("Digging Market", name)
+    page = page.replace('content="#A85A45"', f'content="{market["theme_color"]}"')
+    page = page.replace('href="/static/manifest.json"', 'href="/manifest.webmanifest"')
+    page = page.replace("<body>", f'<body data-market="{market_id}">', 1)
+
+    theme_dir = THEMES_DIR / market_id
+    if (theme_dir / "theme.css").exists():
+        page = page.replace(
+            '<link rel="stylesheet" href="/static/style.css" />',
+            '<link rel="stylesheet" href="/static/style.css" />\n'
+            f'<link rel="stylesheet" href="/static/themes/{market_id}/theme.css" />',
+            1,
+        )
+    for slot in ("HERO", "FOOTER"):
+        partial = theme_dir / f"{slot.lower()}.html"
+        start, end = f"<!-- {slot} -->", f"<!-- /{slot} -->"
+        if partial.exists() and start in page and end in page:
+            before, rest = page.split(start, 1)
+            _, after = rest.split(end, 1)
+            page = before + partial.read_text(encoding="utf-8") + after
+    return HTMLResponse(page, status_code=status_code)
+
+
+@app.get("/manifest.webmanifest")
+def serve_manifest():
+    market = current_market()
+    manifest = json.loads((BASE_DIR / "static" / "manifest.json").read_text(encoding="utf-8"))
+    manifest.update({
+        "name": market["name"],
+        "short_name": market["short_name"],
+        "description": market["description"],
+        "theme_color": market["theme_color"],
+        "background_color": market["background_color"],
+    })
+    return JSONResponse(manifest, media_type="application/manifest+json")
+
+
 @app.get("/")
 def serve_index():
-    return FileResponse(str(BASE_DIR / "static" / "index.html"))
+    return render_page("index.html")
 
 
 @app.get("/sell")
 def serve_sell(token: Optional[str] = None):
     if not token or not get_seller_by_token(token):
-        return FileResponse(
-            str(BASE_DIR / "static" / "sell_denied.html"), status_code=403
-        )
-    return FileResponse(str(BASE_DIR / "static" / "sell.html"))
+        return render_page("sell_denied.html", status_code=403)
+    return render_page("sell.html")
 
 
 @app.get("/feed")
 def serve_feed():
-    return FileResponse(str(BASE_DIR / "static" / "feed.html"))
+    return render_page("feed.html")
 
 
 @app.get("/dashboard")
 def serve_dashboard():
-    return FileResponse(str(BASE_DIR / "static" / "dashboard.html"))
+    return render_page("dashboard.html")
 
 
 @app.get("/admin")
 def serve_admin():
-    return FileResponse(str(BASE_DIR / "static" / "admin.html"))
+    return render_page("admin.html")
 
 
 @app.get("/my")
 def serve_my():
-    return FileResponse(str(BASE_DIR / "static" / "my.html"))
+    return render_page("my.html")
