@@ -213,6 +213,11 @@ def init_db():
         """
     )
 
+    # ---- 셀러 연락처(전화번호): 인스타가 없는 셀러의 연락 수단 ----
+    seller_cols = {row["name"] for row in conn.execute("PRAGMA table_info(sellers)").fetchall()}
+    if "contact_phone" not in seller_cols:
+        conn.execute("ALTER TABLE sellers ADD COLUMN contact_phone TEXT")
+
     # ---- 경매/즉시구매 ----
     existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(items)").fetchall()}
     for col, ddl in ITEM_SALE_COLUMNS.items():
@@ -259,6 +264,35 @@ def init_db():
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_token)")
 
+    # ---- 문의 남기기: 구매자 → 셀러 단방향. 셀러는 구매자가 남긴 연락처로 앱 밖에서 답한다 ----
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS inquiries (
+            id TEXT PRIMARY KEY,
+            item_id TEXT NOT NULL,
+            seller_token TEXT NOT NULL,
+            buyer_token TEXT NOT NULL,
+            buyer_name TEXT NOT NULL,
+            buyer_contact TEXT NOT NULL,
+            message TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    inquiry_cols = {row["name"] for row in conn.execute("PRAGMA table_info(inquiries)").fetchall()}
+    inquiry_extra = {
+        "reply": "TEXT",  # 셀러가 앱 안에서 남기는 답변
+        "replied_at": "TEXT",
+        "is_private": "INTEGER NOT NULL DEFAULT 0",  # 1이면 셀러와 문의한 본인만 봄
+        "hidden": "INTEGER NOT NULL DEFAULT 0",  # 셀러가 숨긴 문의 (욕설·장난 등)
+    }
+    for col, ddl in inquiry_extra.items():
+        if col not in inquiry_cols:
+            conn.execute(f"ALTER TABLE inquiries ADD COLUMN {col} {ddl}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_inquiries_seller ON inquiries(seller_token, status)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_inquiries_buyer ON inquiries(buyer_token)")
+
     create_item_view(conn)
     conn.commit()
     conn.close()
@@ -277,6 +311,7 @@ def create_item_view(conn):
         f"COALESCE(s.{c}, i.{c}) AS {c}" if c in SELLER_JOINED_COLUMNS else f"i.{c} AS {c}"
         for c in columns
     )
+    select_list += ",\n    s.contact_phone AS contact_phone"  # 연락처는 셀러 테이블에만 있다
     conn.execute("DROP VIEW IF EXISTS item_view")
     conn.execute(
         f"CREATE VIEW item_view AS SELECT\n    {select_list}\n"
@@ -687,10 +722,30 @@ def normalize_instagram(value: str) -> str:
     return v.strip().lower()
 
 
+def normalize_phone(value: str) -> str:
+    """비교용: 숫자만 남긴다 (010-1234-5678 = 01012345678)"""
+    return re.sub(r"\D", "", value or "")
+
+
+def format_phone(value: str) -> str:
+    """저장용: 숫자/하이픈/공백/+ 만 허용하고, 휴대폰 번호는 010-1234-5678 꼴로 맞춘다"""
+    v = (value or "").strip()
+    if not v:
+        return ""
+    if re.search(r"[^\d\s\-+()]", v):
+        raise HTTPException(status_code=400, detail="연락처는 숫자와 하이픈(-)만 입력해주세요")
+    digits = normalize_phone(v)
+    if not 8 <= len(digits) <= 13:
+        raise HTTPException(status_code=400, detail="연락처 번호를 다시 확인해주세요")
+    m = re.fullmatch(r"(01\d)(\d{3,4})(\d{4})", digits)
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else v
+
+
 SELLER_FIELD_LABELS = {  # 받침에 따라 '이에요/예요'가 달라서 문장째로 둔다
     "seller_name": "셀러 이름이에요",
     "booth_number": "부스 번호예요",
     "contact_link": "인스타그램 아이디예요",
+    "contact_phone": "연락처예요",
 }
 
 # 셀러 데이터 모델
@@ -698,16 +753,23 @@ SELLER_FIELD_LABELS = {  # 받침에 따라 '이에요/예요'가 달라서 문�
 # - 부스 번호: 사람이 부르는 업무 식별자 → 필수 + 중복 불가, 관리자만 변경
 # - 인스타 ID: 같으면 사실상 같은 사람 → 중복 불가 (비어 있으면 검사 안 함)
 # - 셀러명: 표시용 이름. 부스로 구분되므로 중복 허용, 대신 경고만
+# - 연락처(전화번호): 가족·팀이 같은 번호를 쓸 수 있어서 경고만
+# - 인스타와 연락처 중 하나는 필수 (구매자가 셀러에게 연락할 수단). 둘 다 있으면 구매자에겐 인스타를 우선 보여준다
 BLOCKING_FIELDS = ("booth_number", "contact_link")
 SELLER_NORMALIZERS = {
     "seller_name": normalize_name,
     "booth_number": normalize_booth,
     "contact_link": normalize_instagram,
+    "contact_phone": normalize_phone,
+}
+WARNING_MESSAGES = {
+    "seller_name": "같은 이름의 셀러가 이미 있어요 ({who}). 다른 셀러라면 그대로 저장해도 돼요",
+    "contact_phone": "같은 연락처를 쓰는 셀러가 있어요 ({who}). 맞다면 그대로 저장해도 돼요",
 }
 
 
 def find_seller_conflicts(conn, seller_name: str, booth_number: str, contact_link: str,
-                          exclude_token: Optional[str] = None) -> list:
+                          exclude_token: Optional[str] = None, contact_phone: str = "") -> list:
     """
     같은 값을 이미 쓰고 있는 다른 셀러 목록.
     blocking=True(부스/인스타)면 저장 불가, False(셀러명)면 경고만.
@@ -716,9 +778,11 @@ def find_seller_conflicts(conn, seller_name: str, booth_number: str, contact_lin
         "seller_name": normalize_name(seller_name),
         "booth_number": normalize_booth(booth_number),
         "contact_link": normalize_instagram(contact_link),
+        "contact_phone": normalize_phone(contact_phone),
     }
     conflicts, seen = [], set()
-    for row in conn.execute("SELECT token, seller_name, booth_number, contact_link FROM sellers").fetchall():
+    rows = conn.execute("SELECT token, seller_name, booth_number, contact_link, contact_phone FROM sellers").fetchall()
+    for row in rows:
         if exclude_token and row["token"] == exclude_token:
             continue
         for field, target in targets.items():
@@ -734,26 +798,28 @@ def find_seller_conflicts(conn, seller_name: str, booth_number: str, contact_lin
                 "message": (
                     f"이미 등록된 {SELLER_FIELD_LABELS[field]} ({row['seller_name']}{booth})"
                     if blocking
-                    else f"같은 이름의 셀러가 이미 있어요 ({row['seller_name']}{booth}). 다른 셀러라면 그대로 저장해도 돼요"
+                    else WARNING_MESSAGES[field].format(who=f"{row['seller_name']}{booth}")
                 ),
             })
     return conflicts
 
 
 def check_seller_conflicts(conn, seller_name: str, booth_number: str, contact_link: str,
-                           exclude_token: Optional[str] = None) -> list:
+                           exclude_token: Optional[str] = None, contact_phone: str = "") -> list:
     """차단 대상이 있으면 409, 없으면 경고 메시지 목록을 돌려준다"""
-    conflicts = find_seller_conflicts(conn, seller_name, booth_number, contact_link, exclude_token)
+    conflicts = find_seller_conflicts(conn, seller_name, booth_number, contact_link, exclude_token, contact_phone)
     blocking = [c for c in conflicts if c["blocking"]]
     if blocking:
         raise HTTPException(status_code=409, detail=" / ".join(c["message"] for c in blocking))
     return [c["message"] for c in conflicts]
 
 
-def clean_seller_fields(seller_name: str, booth_number: Optional[str], contact_link: str) -> tuple:
+def clean_seller_fields(seller_name: str, booth_number: Optional[str], contact_link: str,
+                        contact_phone: str = "") -> tuple:
     """공통 입력 정리 + 필수값 검사. booth_number=None이면 부스는 검사하지 않음(셀러 본인 수정)"""
     seller_name = (seller_name or "").strip()
     contact_link = normalize_instagram(contact_link)
+    contact_phone = format_phone(contact_phone)
     if not seller_name:
         raise HTTPException(status_code=400, detail="셀러 이름을 입력해주세요")
     if len(seller_name) > 40:
@@ -762,25 +828,30 @@ def clean_seller_fields(seller_name: str, booth_number: Optional[str], contact_l
         booth_number = booth_number.strip()
         if not normalize_booth(booth_number):
             raise HTTPException(status_code=400, detail="부스 번호를 입력해주세요")
-    return seller_name, booth_number, contact_link
+    if not contact_link and not contact_phone:
+        raise HTTPException(status_code=400, detail="인스타그램 아이디나 연락처 중 하나는 입력해주세요")
+    return seller_name, booth_number, contact_link, contact_phone
 
 
 class SellerUpdate(BaseModel):
     seller_name: str
     contact_link: str = ""
+    contact_phone: str = ""
 
 
 @app.patch("/api/sellers/{token}")
 def update_seller_info(token: str, payload: SellerUpdate):
-    """셀러 본인: 셀러명/인스타만 수정 가능. 부스 번호는 관리자만 변경 가능."""
-    seller_name, _, contact_link = clean_seller_fields(payload.seller_name, None, payload.contact_link)
+    """셀러 본인: 셀러명/인스타/연락처 수정 가능. 부스 번호는 관리자만 변경 가능."""
+    seller_name, _, contact_link, contact_phone = clean_seller_fields(
+        payload.seller_name, None, payload.contact_link, payload.contact_phone
+    )
     with write_tx() as tx:
         if not tx.execute("SELECT 1 FROM sellers WHERE token = ?", (token,)).fetchone():
             raise HTTPException(status_code=403, detail="유효하지 않은 셀러 토큰입니다")
-        warnings = check_seller_conflicts(tx, seller_name, "", contact_link, exclude_token=token)
+        warnings = check_seller_conflicts(tx, seller_name, "", contact_link, token, contact_phone)
         tx.execute(
-            "UPDATE sellers SET seller_name = ?, contact_link = ? WHERE token = ?",
-            (seller_name, contact_link, token),
+            "UPDATE sellers SET seller_name = ?, contact_link = ?, contact_phone = ? WHERE token = ?",
+            (seller_name, contact_link, contact_phone, token),
         )
     return {**get_seller_by_token(token), "warnings": warnings}
 
@@ -792,30 +863,32 @@ class SellerCreate(BaseModel):
     seller_name: str
     booth_number: str = ""
     contact_link: str = ""
+    contact_phone: str = ""
 
 
 @app.get("/api/admin/sellers/check")
 def check_seller_duplicates(seller_name: str = "", booth_number: str = "", contact_link: str = "",
-                            exclude_token: str = ""):
+                            exclude_token: str = "", contact_phone: str = ""):
     """관리자 화면에서 입력하는 동안 실시간으로 중복을 알려주기 위한 조회용 API (수정 중엔 자기 자신 제외)"""
     conn = get_db()
-    conflicts = find_seller_conflicts(conn, seller_name, booth_number, contact_link, exclude_token or None)
+    conflicts = find_seller_conflicts(conn, seller_name, booth_number, contact_link, exclude_token or None,
+                                      contact_phone)
     conn.close()
     return {"conflicts": conflicts}
 
 
 @app.post("/api/admin/sellers")
 def create_seller(payload: SellerCreate):
-    seller_name, booth_number, contact_link = clean_seller_fields(
-        payload.seller_name, payload.booth_number, payload.contact_link
+    seller_name, booth_number, contact_link, contact_phone = clean_seller_fields(
+        payload.seller_name, payload.booth_number, payload.contact_link, payload.contact_phone
     )
     token = str(uuid.uuid4())[:10]
     # 검사와 저장을 한 트랜잭션에서 — 동시에 같은 부스/인스타로 두 번 등록하는 경우도 막힘
     with write_tx() as tx:
-        warnings = check_seller_conflicts(tx, seller_name, booth_number, contact_link)
+        warnings = check_seller_conflicts(tx, seller_name, booth_number, contact_link, None, contact_phone)
         tx.execute(
-            "INSERT INTO sellers (token, seller_name, booth_number, contact_link) VALUES (?, ?, ?, ?)",
-            (token, seller_name, booth_number, contact_link),
+            "INSERT INTO sellers (token, seller_name, booth_number, contact_link, contact_phone) VALUES (?, ?, ?, ?, ?)",
+            (token, seller_name, booth_number, contact_link, contact_phone),
         )
     return {"token": token, "sell_url": f"/sell?token={token}", "warnings": warnings}
 
@@ -824,6 +897,7 @@ class SellerAdminUpdate(BaseModel):
     seller_name: str
     booth_number: str
     contact_link: str = ""
+    contact_phone: str = ""
 
 
 @app.patch("/api/admin/sellers/{token}")
@@ -832,16 +906,16 @@ def admin_update_seller(token: str, payload: SellerAdminUpdate):
     관리자: 모든 항목 수정. 부스 필수화 이전에 부스 없이 등록된 셀러에게 부스를 배정하는 용도이기도 하다.
     상품 화면은 셀러 정보를 셀러 테이블에서 JOIN해 가져오므로, 여기서 바꾸면 기존 상품에도 바로 반영된다.
     """
-    seller_name, booth_number, contact_link = clean_seller_fields(
-        payload.seller_name, payload.booth_number, payload.contact_link
+    seller_name, booth_number, contact_link, contact_phone = clean_seller_fields(
+        payload.seller_name, payload.booth_number, payload.contact_link, payload.contact_phone
     )
     with write_tx() as tx:
         if not tx.execute("SELECT 1 FROM sellers WHERE token = ?", (token,)).fetchone():
             raise HTTPException(status_code=404, detail="셀러를 찾을 수 없어요")
-        warnings = check_seller_conflicts(tx, seller_name, booth_number, contact_link, exclude_token=token)
+        warnings = check_seller_conflicts(tx, seller_name, booth_number, contact_link, token, contact_phone)
         tx.execute(
-            "UPDATE sellers SET seller_name = ?, booth_number = ?, contact_link = ? WHERE token = ?",
-            (seller_name, booth_number, contact_link, token),
+            "UPDATE sellers SET seller_name = ?, booth_number = ?, contact_link = ?, contact_phone = ? WHERE token = ?",
+            (seller_name, booth_number, contact_link, contact_phone, token),
         )
     return {**get_seller_by_token(token), "warnings": warnings}
 
@@ -1289,6 +1363,7 @@ def buy_now(item_id: str, payload: BuyerIn):
         "seller_name": item["seller_name"],
         "booth_number": item["booth_number"],
         "contact_link": item["contact_link"],
+        "contact_phone": item["contact_phone"],
     }
 
 
@@ -1341,9 +1416,10 @@ def buyer_activity(buyer_token: str):
         SELECT * FROM item_view
          WHERE id IN (SELECT item_id FROM bids WHERE buyer_token = ?)
             OR id IN (SELECT item_id FROM orders WHERE buyer_token = ? AND status != 'canceled')
+            OR id IN (SELECT item_id FROM inquiries WHERE buyer_token = ?)
          ORDER BY created_at DESC
         """,
-        (buyer_token, buyer_token),
+        (buyer_token, buyer_token, buyer_token),
     ).fetchall()
     now = now_utc()
     result = []
@@ -1361,6 +1437,8 @@ def buyer_activity(buyer_token: str):
 
         if order and order["buyer_token"] == buyer_token:
             my_state = "won" if order["order_type"] == "auction_win" else "bought"
+        elif my_max is None:
+            my_state = None  # 문의만 남긴 상품
         elif row["sale_type"] == "auction" and is_auction_open(dict(row), now):
             my_state = "leading" if highest and highest["buyer_token"] == buyer_token else "outbid"
         else:
@@ -1368,7 +1446,12 @@ def buyer_activity(buyer_token: str):
 
         item = public_item(row, now)
         item["my_max_bid"] = my_max
-        item["my_state"] = my_state  # leading | outbid | won | bought | lost
+        item["my_state"] = my_state  # leading | outbid | won | bought | lost | None(문의만)
+        replies = conn.execute(
+            "SELECT COUNT(*) total, COUNT(reply) replied FROM inquiries WHERE item_id = ? AND buyer_token = ? AND hidden = 0",
+            (row["id"], buyer_token),
+        ).fetchone()
+        item["my_inquiry"] = None if not replies["total"] else ("replied" if replies["replied"] else "waiting")
         item["my_price"] = order["price"] if my_state in ("won", "bought") else None
         result.append(item)
     conn.close()
@@ -1437,6 +1520,237 @@ def get_stats():
 # ---------------------------------------------------------------------------
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+
+
+# ---------------------------------------------------------------------------
+# 문의 남기기
+# - 구매자: 질문 + 자기 연락처를 남긴다 (로그인 없이 buyer_token으로 연속 전송만 제한)
+# - 셀러: 본인 상품의 문의만 보고, 구매자 연락처로 답한 뒤 '답변 완료' 처리
+# - 구매자 연락처는 그 상품 셀러에게만 내려간다
+# ---------------------------------------------------------------------------
+INQUIRY_MAX_LEN = 300
+INQUIRY_COOLDOWN = timedelta(seconds=30)  # 같은 사람이 같은 상품에 연달아 보내는 것 방지
+INQUIRY_MAX_OPEN = 3  # 같은 사람이 한 상품에 답을 기다리는 문의는 최대 3건
+
+
+# 공개 문의에 전화번호가 그대로 노출되지 않게 (010-1234-5678, 01012345678, 02 123 4567 등)
+PHONE_IN_TEXT = re.compile(r"(?<!\d)0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)")
+
+
+class InquiryIn(BuyerIn):
+    message: str
+    is_private: bool = False
+
+
+@app.post("/api/items/{item_id}/inquiries")
+def create_inquiry(item_id: str, payload: InquiryIn):
+    buyer = validate_buyer(payload)
+    message = (payload.message or "").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="문의 내용을 입력해주세요")
+    if len(message) > INQUIRY_MAX_LEN:
+        raise HTTPException(status_code=400, detail=f"문의는 {INQUIRY_MAX_LEN}자 이내로 입력해주세요")
+    if not payload.is_private and PHONE_IN_TEXT.search(message):
+        raise HTTPException(
+            status_code=400,
+            detail="공개 문의에는 전화번호를 적을 수 없어요. '셀러에게만 보이기'를 선택해주세요",
+        )
+    now = now_utc()
+    with write_tx() as tx:
+        item = tx.execute("SELECT id, seller_token, status FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not item:
+            raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다")
+        if item["status"] == "sold_out":
+            raise HTTPException(status_code=409, detail="이미 판매완료된 상품이에요")
+        if buyer["buyer_token"] == item["seller_token"]:
+            raise HTTPException(status_code=403, detail="본인 상품에는 문의할 수 없어요")
+        recent = tx.execute(
+            "SELECT created_at FROM inquiries WHERE item_id = ? AND buyer_token = ? ORDER BY created_at DESC LIMIT 1",
+            (item_id, buyer["buyer_token"]),
+        ).fetchone()
+        if recent and now - parse_time(recent["created_at"]) < INQUIRY_COOLDOWN:
+            raise HTTPException(status_code=429, detail="잠시 후 다시 보내주세요")
+        open_count = tx.execute(
+            "SELECT COUNT(*) c FROM inquiries WHERE item_id = ? AND buyer_token = ? AND status = 'open'",
+            (item_id, buyer["buyer_token"]),
+        ).fetchone()["c"]
+        if open_count >= INQUIRY_MAX_OPEN:
+            raise HTTPException(status_code=429, detail="셀러가 답하기 전까지는 더 보낼 수 없어요")
+        inquiry_id = str(uuid.uuid4())[:12]
+        tx.execute(
+            """
+            INSERT INTO inquiries (id, item_id, seller_token, buyer_token, buyer_name, buyer_contact, message,
+                                   is_private, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (inquiry_id, item_id, item["seller_token"], buyer["buyer_token"], buyer["buyer_name"],
+             buyer["buyer_contact"], message, int(payload.is_private), fmt_time(now)),
+        )
+    return {"id": inquiry_id, "status": "open"}
+
+
+@app.get("/api/sellers/{token}/inquiries")
+def seller_inquiries(token: str):
+    if not get_seller_by_token(token):
+        raise HTTPException(status_code=403, detail="유효하지 않은 셀러 토큰입니다")
+    conn = get_db()
+    rows = conn.execute(
+        """
+        SELECT q.id, q.item_id, i.title AS item_title, q.buyer_name, q.buyer_contact, q.message, q.status,
+               q.created_at, q.reply, q.replied_at, q.is_private, q.hidden
+        FROM inquiries q JOIN items i ON i.id = q.item_id
+        WHERE q.seller_token = ?
+        ORDER BY q.status = 'answered', q.created_at DESC
+        """,
+        (token,),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+class InquiryStatusIn(BaseModel):
+    status: str
+
+
+@app.patch("/api/sellers/{token}/inquiries/{inquiry_id}")
+def update_inquiry_status(token: str, inquiry_id: str, payload: InquiryStatusIn):
+    if payload.status not in ("open", "answered"):
+        raise HTTPException(status_code=400, detail="잘못된 상태예요")
+    with write_tx() as tx:
+        updated = tx.execute(
+            "UPDATE inquiries SET status = ? WHERE id = ? AND seller_token = ?",
+            (payload.status, inquiry_id, token),
+        ).rowcount
+    if not updated:
+        raise HTTPException(status_code=404, detail="문의를 찾을 수 없어요")
+    return {"id": inquiry_id, "status": payload.status}
+
+
+class InquiryReplyIn(BaseModel):
+    reply: str
+
+
+@app.post("/api/sellers/{token}/inquiries/{inquiry_id}/reply")
+def reply_inquiry(token: str, inquiry_id: str, payload: InquiryReplyIn):
+    """셀러가 앱 안에서 답변. 같은 브라우저로 돌아온 구매자는 앱에서 바로 본다 (다시 쓰면 덮어씀)"""
+    reply = (payload.reply or "").strip()
+    if not reply:
+        raise HTTPException(status_code=400, detail="답변 내용을 입력해주세요")
+    if len(reply) > INQUIRY_MAX_LEN:
+        raise HTTPException(status_code=400, detail=f"답변은 {INQUIRY_MAX_LEN}자 이내로 입력해주세요")
+    with write_tx() as tx:
+        updated = tx.execute(
+            "UPDATE inquiries SET reply = ?, replied_at = ?, status = 'answered' WHERE id = ? AND seller_token = ?",
+            (reply, fmt_time(now_utc()), inquiry_id, token),
+        ).rowcount
+    if not updated:
+        raise HTTPException(status_code=404, detail="문의를 찾을 수 없어요")
+    return {"id": inquiry_id, "status": "answered", "reply": reply}
+
+
+@app.get("/api/buyers/{buyer_token}/inquiries")
+def buyer_inquiries(buyer_token: str):
+    """구매자 본인(같은 브라우저)의 문의와 셀러 답변. 셀러·다른 구매자 정보는 담지 않는다"""
+    if not (16 <= len(buyer_token) <= 64):
+        return []
+    conn = get_db()
+    rows = conn.execute(
+        """
+        SELECT q.id, q.item_id, i.title AS item_title, q.message, q.reply, q.replied_at, q.created_at, q.is_private
+        FROM inquiries q JOIN items i ON i.id = q.item_id
+        WHERE q.buyer_token = ? AND q.hidden = 0
+        ORDER BY q.created_at DESC
+        """,
+        (buyer_token,),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+@app.get("/api/items/{item_id}/inquiries")
+def item_inquiries(item_id: str, buyer_token: str = ""):
+    """
+    상품 밑 공개 Q&A. 닉네임은 마스킹, 연락처는 절대 내보내지 않는다.
+    비공개 문의는 문의한 본인(buyer_token)에게만 보이고, 셀러가 숨긴 문의는 빠진다.
+    """
+    conn = get_db()
+    rows = conn.execute(
+        """
+        SELECT id, buyer_token, buyer_name, message, reply, replied_at, is_private, created_at
+        FROM inquiries WHERE item_id = ? AND hidden = 0
+        ORDER BY created_at DESC
+        """,
+        (item_id,),
+    ).fetchall()
+    conn.close()
+    result = []
+    for r in rows:
+        mine = bool(buyer_token) and r["buyer_token"] == buyer_token
+        if r["is_private"] and not mine:
+            continue
+        result.append({
+            "id": r["id"],
+            "asker": mask_name(r["buyer_name"]),
+            "message": r["message"],
+            "reply": r["reply"],
+            "replied_at": r["replied_at"],
+            "is_private": bool(r["is_private"]),
+            "mine": mine,
+            "created_at": r["created_at"],
+        })
+    return result
+
+
+class InquiryHiddenIn(BaseModel):
+    hidden: bool
+
+
+@app.patch("/api/sellers/{token}/inquiries/{inquiry_id}/hidden")
+def hide_inquiry(token: str, inquiry_id: str, payload: InquiryHiddenIn):
+    """셀러가 자기 상품의 부적절한 문의를 공개 Q&A에서 숨긴다 (지우지는 않음)"""
+    with write_tx() as tx:
+        updated = tx.execute(
+            "UPDATE inquiries SET hidden = ? WHERE id = ? AND seller_token = ?",
+            (int(payload.hidden), inquiry_id, token),
+        ).rowcount
+    if not updated:
+        raise HTTPException(status_code=404, detail="문의를 찾을 수 없어요")
+    return {"id": inquiry_id, "hidden": payload.hidden}
+
+
+@app.get("/api/admin/inquiries")
+def admin_list_inquiries():
+    conn = get_db()
+    rows = conn.execute(
+        """
+        SELECT q.id, q.item_id, i.title AS item_title, s.seller_name, q.buyer_name, q.message, q.reply,
+               q.is_private, q.hidden, q.created_at
+        FROM inquiries q
+        LEFT JOIN items i ON i.id = q.item_id
+        LEFT JOIN sellers s ON s.token = q.seller_token
+        ORDER BY q.created_at DESC
+        """
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+@app.delete("/api/admin/inquiries/{inquiry_id}")
+def admin_delete_inquiry(inquiry_id: str):
+    """운영자: 문제 되는 문의를 완전히 삭제 (삭제 요청 대응용)"""
+    with write_tx() as tx:
+        deleted = tx.execute("DELETE FROM inquiries WHERE id = ?", (inquiry_id,)).rowcount
+    if not deleted:
+        raise HTTPException(status_code=404, detail="문의를 찾을 수 없어요")
+    return {"deleted": inquiry_id}
+
+
+@app.delete("/api/admin/inquiries")
+def admin_delete_all_inquiries():
+    """행사가 끝난 뒤 구매자 연락처가 담긴 문의를 한 번에 지운다"""
+    with write_tx() as tx:
+        count = tx.execute("DELETE FROM inquiries").rowcount
+    return {"deleted": count}
 
 
 THEMES_DIR = BASE_DIR / "static" / "themes"

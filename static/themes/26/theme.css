@@ -666,3 +666,74 @@ select,
   border-radius: 12px !important;
   font-family: inherit;
 }
+
+/* 문의 남기기 · 받은 문의 */
+.inquiry-toggle {
+  font-family: var(--round);
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.inquiry-toggle:hover { color: var(--brand); }
+
+.inquiry-box {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+}
+
+.inquiry-box label { font-family: var(--round); }
+
+.inquiry-card {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+}
+
+.inquiry-message {
+  font-family: var(--hand);
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.inquiry-done-btn {
+  border-radius: 999px;
+  font-family: var(--round);
+}
+
+.inquiry-count {
+  font-family: var(--round);
+  border: 1.5px solid var(--ink);
+}
+
+.my-qna {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+}
+
+.my-qna-title { font-family: var(--round); color: var(--ink); font-size: 14px; }
+
+.qna p span {
+  font-family: "Lilita One", sans-serif;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.qna .a span { color: var(--brand); }
+
+.inquiry-reply {
+  background: #ffe9e7;
+  border: 1.5px dashed var(--brand);
+  border-radius: 12px;
+}
+
+.reply-dot {
+  width: 8px;
+  height: 8px;
+  background: #ffd23f;
+  border: 1.5px solid var(--ink);
+}

@@ -6,8 +6,10 @@ import main
 from conftest import make_item
 
 
-def create(client, name, booth, insta=""):
-    return client.post("/api/admin/sellers", json={"seller_name": name, "booth_number": booth, "contact_link": insta})
+def create(client, name, booth, insta="", phone="010-0000-0000"):
+    return client.post("/api/admin/sellers", json={
+        "seller_name": name, "booth_number": booth, "contact_link": insta, "contact_phone": phone,
+    })
 
 
 def legacy_seller_without_booth(token="legacy-01", name="옛날셀러"):
@@ -41,8 +43,10 @@ def test_seller_without_booth_cannot_create_items(client):
     assert set(main.UPLOAD_DIR.iterdir()) == files_before  # 거절된 요청의 이미지는 저장되지 않음
 
 
-def admin_edit(client, token, name, booth, insta=""):
-    return client.patch(f"/api/admin/sellers/{token}", json={"seller_name": name, "booth_number": booth, "contact_link": insta})
+def admin_edit(client, token, name, booth, insta="", phone="010-0000-0000"):
+    return client.patch(f"/api/admin/sellers/{token}", json={
+        "seller_name": name, "booth_number": booth, "contact_link": insta, "contact_phone": phone,
+    })
 
 
 def test_admin_assigns_booth_then_seller_can_create_items(client):

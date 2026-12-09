@@ -691,3 +691,58 @@ select,
   background: rgba(255, 252, 246, 0.85) !important;
   font-family: var(--serif-ko);
 }
+
+/* 문의 남기기 · 받은 문의 */
+.inquiry-toggle {
+  font-family: var(--serif-ko);
+  color: var(--muted);
+}
+
+.inquiry-box {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  font-family: var(--serif-ko);
+}
+
+.inquiry-card {
+  background: #fbf8f2;
+  border: none;
+  border-radius: 1px;
+  box-shadow: 0 1px 2px rgba(58, 50, 46, 0.1), 0 6px 16px rgba(58, 50, 46, 0.07);
+  font-family: var(--serif-ko);
+}
+
+.inquiry-message { font-size: 15px; }
+
+.inquiry-count {
+  background: var(--brand);
+  border-radius: 2px;
+  font-family: var(--serif);
+}
+
+.my-qna {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 12px 2px;
+  font-family: var(--serif-ko);
+}
+
+.my-qna-title {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+}
+
+.qna p span { font-family: var(--serif); font-style: italic; font-size: 16px; }
+
+.inquiry-reply {
+  background: rgba(168, 69, 60, 0.05);
+  border-left: 2px solid var(--brand);
+  border-radius: 0;
+}
+
+.reply-dot { background: var(--brand); }
