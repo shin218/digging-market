@@ -14,6 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="Digging Market" />
 <script src="/static/analytics.js"></script>
+<script src="/static/seller-tabs.js"></script>
 </head>
 <body>
 <div class="app">
@@ -23,6 +24,7 @@
   </div>
 
   <div class="content">
+    <div class="tag-row seller-tabs" id="seller-tabs"></div>
     <div id="seller-badge" style="background:#fff; border:0.5px solid var(--border); border-radius:var(--radius-sm); padding:12px 14px; margin-bottom:16px; font-size:13px; color:var(--muted);">
       확인 중...
     </div>
@@ -70,8 +72,13 @@
       </div>
       <input type="file" id="image-input" accept="image/*" capture="environment" style="display:none" />
 
+      <div class="ai-assist" id="ai-assist" style="display:none">
+        <button type="button" class="btn-outline ai-assist-btn" id="ai-assist-btn">✨ AI로 상품명·설명 채우기</button>
+        <p class="field-hint" style="margin:6px 0 0;">누르면 사진을 보고 카테고리·상품명·설명 초안을 채워줘요. 직접 입력해도 돼요.</p>
+      </div>
+
       <div class="ai-badge" id="ai-badge" style="display:none">
-        <span id="ai-badge-text">✨ AI가 분석 중...</span>
+        <span id="ai-badge-text"></span>
       </div>
 
       <label>카테고리</label>
@@ -112,12 +119,21 @@
         <p class="field-hint">첫 입찰이 들어오기 전까지만 이 가격으로 즉시구매할 수 있어요. 마감 3분 전 입찰이 들어오면 마감이 3분 연장돼요.</p>
       </div>
 
-      <button type="submit" class="btn-primary" style="margin-top:8px;">등록하기</button>
+      <button type="submit" class="btn-primary" id="submit-btn" style="margin-top:8px;">등록하기</button>
     </form>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
+
+<!-- AI 분석 중에는 화면 전체를 막아서 다른 입력을 못 하게 한다 -->
+<div class="ai-overlay" id="ai-overlay" hidden role="alertdialog" aria-live="assertive" aria-label="AI가 사진을 분석하는 중">
+  <div class="ai-overlay-box">
+    <div class="ai-spinner" aria-hidden="true"></div>
+    <p class="ai-overlay-title" id="ai-overlay-title">AI가 사진을 보고 있어요</p>
+    <p class="ai-overlay-sub" id="ai-overlay-sub" aria-live="polite">카테고리·상품명·설명 초안을 쓰는 중이에요</p>
+  </div>
+</div>
 
 <script>
 const params = new URLSearchParams(location.search);
@@ -196,6 +212,8 @@ async function verifySeller() {
   }
 }
 
+renderSellerTabs('sell');
+
 function renderSellerBadge() {
   const badge = document.getElementById('seller-badge');
   badge.innerHTML = `
@@ -203,7 +221,6 @@ function renderSellerBadge() {
       <span>👋 <strong>${escapeHtml(currentSeller.seller_name)}</strong>님, 환영해요${currentSeller.booth_number ? ' (부스 ' + currentSeller.booth_number + '번)' : ''}</span>
       <button type="button" onclick="toggleEditForm(true)" style="width:auto; padding:4px 10px; font-size:11px; background:transparent; border:0.5px solid var(--border-strong); color:var(--ink); flex-shrink:0;">정보 수정</button>
     </div>
-    <a href="/my?token=${encodeURIComponent(token)}" style="font-size:12px; color:var(--brand); text-decoration:none;">📦 내가 등록한 상품 관리하기 →</a>
     ${currentSeller.contact_link || currentSeller.contact_phone ? '' : `
       <p class="field-error" style="margin:8px 0 0;">⚠ 구매자가 연락할 수단이 없어요. <button type="button" class="link-btn" onclick="toggleEditForm(true)">정보 수정</button>에서 인스타그램이나 연락처를 입력해주세요.</p>`}
   `;
@@ -301,13 +318,76 @@ imageInput.addEventListener('change', async (e) => {
   };
   reader.readAsDataURL(file);
 
-  aiBadge.style.display = 'flex';
-  aiBadge.classList.add('loading');
-  aiBadgeText.textContent = '✨ AI가 카테고리·설명 초안 작성 중...';
+  // 사진만 올리고, AI는 셀러가 버튼을 눌렀을 때만 돌린다
+  document.getElementById('ai-assist').style.display = 'block';
+  aiBadge.style.display = 'none';
+});
 
+document.getElementById('ai-assist-btn').addEventListener('click', runAiAssist);
+
+// 분석 중 문구: 마켓마다 다르게, 2초마다 다음 줄로
+const AI_LOADING_COPY = {
+  '25': {
+    title: '🐴 마차에 물건 싣는 중',
+    lines: [
+      '당나귀가 사진을 꼼꼼히 들여다보는 중',
+      '필름 현상하는 중… 조금만요 🎞️',
+      '트리 밑에서 어울리는 이름표 고르는 중 🎄',
+      '캐럴 한 소절 듣고 설명 쓰는 중 🎶',
+    ],
+  },
+  '26': {
+    title: '🎅 퇴근한 산타를 잠깐 깨우는 중',
+    lines: [
+      '루돌프가 코로 킁킁 감정하는 중 🦌',
+      '산타가 흘리고 간 물건 이름 찾는 중',
+      '선물 포장지 살짝 뜯어보는 중 🎁',
+      '뱅쇼 한 모금 마시고 설명 쓰는 중 🍷',
+    ],
+  },
+  digging: {
+    title: 'AI가 사진을 보고 있어요',
+    lines: ['카테고리 고르는 중', '상품명 짓는 중', '설명 초안 쓰는 중'],
+  },
+};
+let aiCopyTimer = null;
+
+function startAiCopy() {
+  const copy = AI_LOADING_COPY[document.body.dataset.market] || AI_LOADING_COPY.digging;
+  let i = 0;
+  document.getElementById('ai-overlay-title').textContent = copy.title;
+  const sub = document.getElementById('ai-overlay-sub');
+  sub.textContent = copy.lines[0];
+  aiCopyTimer = setInterval(() => {
+    i = (i + 1) % copy.lines.length;
+    sub.textContent = copy.lines[i];
+  }, 2000);
+}
+
+function stopAiCopy() {
+  clearInterval(aiCopyTimer);
+  aiCopyTimer = null;
+}
+
+function setAiBusy(busy) {
+  if (busy) startAiCopy(); else stopAiCopy();
+  const overlay = document.getElementById('ai-overlay');
+  overlay.hidden = !busy;
+  document.body.classList.toggle('ai-busy', busy);
+  document.querySelectorAll('#sell-form input, #sell-form select, #sell-form textarea, #sell-form button')
+    .forEach(el => { el.disabled = busy; });
+  if (busy) overlay.focus?.();
+}
+
+async function runAiAssist() {
+  if (!selectedFile) return showToast('사진을 먼저 등록해주세요');
+  const hasText = document.getElementById('title').value.trim() || document.getElementById('description').value.trim();
+  if (hasText && !confirm('입력한 상품명·설명을 AI 초안으로 바꿀까요?')) return;
+
+  setAiBusy(true);
   try {
     const formData = new FormData();
-    formData.append('image', file);
+    formData.append('image', selectedFile);
     const res = await fetch('/api/analyze', { method: 'POST', body: formData });
     const data = await res.json();
 
@@ -321,13 +401,14 @@ imageInput.addEventListener('change', async (e) => {
     }
     aiBadgeText.textContent = data.ai_used
       ? '✨ AI 초안이 채워졌어요. 확인 후 수정해주세요.'
-      : '📝 AI 분석을 사용할 수 없어요. 아래 정보를 직접 입력해주세요.';
+      : '📝 지금은 AI를 사용할 수 없어요. 아래 정보를 직접 입력해주세요.';
   } catch (err) {
     aiBadgeText.textContent = '⚠️ AI 분석에 실패했어요. 직접 입력해주세요.';
   } finally {
-    aiBadge.classList.remove('loading');
+    setAiBusy(false);
+    aiBadge.style.display = 'flex';
   }
-});
+}
 
 document.getElementById('sell-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -363,6 +444,8 @@ document.getElementById('sell-form').addEventListener('submit', async (e) => {
     if (buyNowRaw) formData.append('buy_now_price', buyNowRaw);
   }
 
+  const submitBtn = document.getElementById('submit-btn');
+  submitBtn.disabled = true; // 두 번 눌러서 같은 상품이 두 번 올라가지 않게
   try {
     const res = await fetch('/api/items', { method: 'POST', body: formData });
     if (!res.ok) {
@@ -370,12 +453,28 @@ document.getElementById('sell-form').addEventListener('submit', async (e) => {
       throw new Error(typeof body.detail === 'string' ? body.detail : '등록 중 오류가 발생했어요');
     }
     dmTrack('item_registered', { category: categorySelect.value, sale_type: saleType });
-    showToast('등록되었습니다!');
-    setTimeout(() => location.href = '/feed', 800);
+    refreshItemCount();
+    resetSellForm();
+    showToast('등록됐어요! 다음 상품도 바로 올려보세요');
   } catch (err) {
     showToast(err.message || '등록 중 오류가 발생했어요');
+  } finally {
+    submitBtn.disabled = false;
   }
 });
+
+/** 등록 후 이 화면에 남아서 다음 상품을 바로 올릴 수 있게 입력만 비운다 (판매 방식 선택은 유지) */
+function resetSellForm() {
+  document.getElementById('sell-form').reset();
+  selectedFile = null;
+  imageInput.value = '';
+  previewImg.src = '';
+  previewImg.style.display = 'none';
+  uploadPlaceholder.style.display = '';
+  document.getElementById('ai-assist').style.display = 'none';
+  aiBadge.style.display = 'none';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
 
 function escapeHtml(str) {
   const div = document.createElement('div');
