@@ -746,3 +746,43 @@ select,
 }
 
 .reply-dot { background: var(--brand); }
+
+/* 셀러 탭: 둘러보기 필터와 같은 밑줄 탭 */
+.seller-tabs {
+  gap: 20px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 18px;
+}
+
+.seller-tabs .tag.selectable {
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px solid transparent;
+  border-radius: 0;
+  padding: 8px 0 9px;
+  font-family: var(--serif-ko);
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.seller-tabs .tag.selectable.active {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+  font-weight: 700;
+}
+
+.inquiry-count {
+  font-family: var(--serif-ko);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.tab-count {
+  background: transparent;
+  font-family: var(--serif-ko);
+  font-weight: 400;
+  color: var(--muted);
+  padding: 0 2px;
+}
+
+.inquiry-divider { font-family: var(--serif); font-style: italic; font-size: 15px; }

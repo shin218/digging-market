@@ -737,3 +737,41 @@ select,
   background: #ffd23f;
   border: 1.5px solid var(--ink);
 }
+
+/* 셀러 탭: 스티커 칩 */
+.seller-tabs { padding: 2px 2px 6px; }
+
+.seller-tabs .tag.selectable {
+  font-family: var(--round);
+  font-size: 15px;
+  padding: 7px 14px 6px;
+  background: #fff;
+  color: var(--ink);
+  border: var(--line);
+  border-radius: 999px;
+  box-shadow: var(--pop-sm);
+}
+
+.seller-tabs .tag.selectable.active {
+  background: var(--brand);
+  color: #fff;
+}
+
+.seller-tabs .tag.selectable.active .inquiry-count {
+  background: #ffd23f;
+  color: var(--ink);
+}
+
+.tab-count {
+  background: var(--ink);
+  color: #fff;
+  font-family: var(--round);
+}
+
+.seller-tabs .tag.selectable.active .tab-count {
+  background: #fff;
+  color: var(--ink);
+}
+
+.inquiry-divider { font-family: var(--round); font-size: 14px; color: var(--ink); }
+.inquiry-divider::before, .inquiry-divider::after { border-top: 1.5px dashed rgba(26, 26, 26, 0.3); }

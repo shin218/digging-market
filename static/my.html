@@ -52,18 +52,24 @@
   }
 </style>
 <script src="/static/analytics.js"></script>
+<script src="/static/seller-tabs.js"></script>
 </head>
 <body>
 <div class="app">
   <div class="top-nav">
-    <a href="#" class="back" id="back-link">←</a>
-    <h2 class="page-title">내 상품 관리</h2>
+    <a href="/" class="back">←</a>
+    <h2 class="page-title" id="my-title">내 상품</h2>
   </div>
 
   <div class="content">
-    <div id="status-banner" style="font-size:13px; color:var(--muted); margin-bottom:12px;">확인 중...</div>
-    <div id="inquiry-inbox"></div>
-    <div id="item-list"></div>
+    <div class="tag-row seller-tabs" id="seller-tabs"></div>
+    <div id="panel-items">
+      <div id="status-banner" style="font-size:13px; color:var(--muted); margin-bottom:12px;">확인 중...</div>
+      <div id="item-list"></div>
+    </div>
+    <div id="panel-inquiries" style="display:none;">
+      <div id="inquiry-inbox"></div>
+    </div>
   </div>
 </div>
 
@@ -72,7 +78,17 @@
 <script>
 const params = new URLSearchParams(location.search);
 const token = params.get('token');
-document.getElementById('back-link').href = `/sell?token=${encodeURIComponent(token || '')}`;
+// 탭: 내 상품 / 문의 관리 (상품 등록은 /sell로 이동)
+function showSellerPanel(tab) {
+  const isInquiries = tab === 'inquiries';
+  document.getElementById('panel-items').style.display = isInquiries ? 'none' : 'block';
+  document.getElementById('panel-inquiries').style.display = isInquiries ? 'block' : 'none';
+  document.getElementById('my-title').textContent = isInquiries ? '문의 관리' : '내 상품';
+}
+window.onSellerTab = showSellerPanel;
+const initialTab = params.get('tab') === 'inquiries' ? 'inquiries' : 'items';
+renderSellerTabs(initialTab);
+showSellerPanel(initialTab);
 
 let availableCategories = [];
 let itemTitles = {};
@@ -104,6 +120,7 @@ async function loadMyItems() {
     return;
   }
 
+  loadInquiries(); // 상품이 없어도 문의 탭은 따로 동작
   await loadCategoryOptions();
 
   try {
@@ -112,6 +129,7 @@ async function loadMyItems() {
     const items = await res.json();
 
     if (items.length === 0) {
+      refreshItemCount(items);
       banner.textContent = '아직 등록한 상품이 없어요.';
       listEl.innerHTML = '';
       return;
@@ -120,8 +138,8 @@ async function loadMyItems() {
     const pendingOrders = items.filter(i => i.order && i.order.status === 'pending').length;
     banner.textContent = `총 ${items.length}개 등록됨` + (pendingOrders ? ` · 연락할 구매자 ${pendingOrders}명` : '');
     itemTitles = Object.fromEntries(items.map(i => [i.id, i.title]));
+    refreshItemCount(items);
     listEl.innerHTML = items.map(renderItemCard).join('');
-    loadInquiries();
   } catch (err) {
     banner.textContent = '⚠️ 접근 권한이 없어요. 셀러용 QR코드로 다시 접속해주세요.';
   }
@@ -129,7 +147,6 @@ async function loadMyItems() {
 
 // ---------------- 받은 문의 ----------------
 let inquiries = [];
-let showAnswered = false;
 
 async function loadInquiries() {
   try {
@@ -148,6 +165,14 @@ function inquiryTime(createdAt) {
 }
 
 const editingReplies = new Set();
+// 답변 완료 목록: 기본은 펼쳐서 흐리게, ⌃ 로 접기 (접은 상태는 이 기기에 기억)
+let answeredCollapsed = localStorage.getItem('answered_collapsed') === '1';
+
+function toggleAnswered() {
+  answeredCollapsed = !answeredCollapsed;
+  try { localStorage.setItem('answered_collapsed', answeredCollapsed ? '1' : '0'); } catch (e) {}
+  renderInquiries();
+}
 
 function inquiryCardHtml(q) {
   const done = q.status === 'answered';
@@ -235,22 +260,23 @@ async function sendReply(id) {
 
 function renderInquiries() {
   const box = document.getElementById('inquiry-inbox');
-  if (!inquiries.length) { box.innerHTML = ''; return; }
+  refreshInquiryCount(inquiries);
+  if (!inquiries.length) {
+    box.innerHTML = '<div class="empty-state">아직 받은 문의가 없어요.<br>고객이 상품에 남긴 문의가 여기에 모여요.</div>';
+    return;
+  }
   const open = inquiries.filter(q => q.status === 'open');
   const done = inquiries.filter(q => q.status === 'answered');
   box.innerHTML = `
     <div class="inquiry-inbox">
-      <p class="section-title" style="margin-top:0;">📮 받은 문의 ${open.length ? `<span class="inquiry-count">${open.length}</span>` : ''}</p>
       <p class="field-hint" style="margin:-4px 0 10px;">문의와 답변은 상품 밑에 모든 고객에게 보여요(🔒 표시는 문의한 고객에게만). 연락처로 직접 답했다면 '연락처로 답했어요'를 눌러주세요. 부적절한 문의는 '숨기기'로 내릴 수 있어요.</p>
       ${open.length ? open.map(inquiryCardHtml).join('') : '<p class="field-hint">답을 기다리는 문의가 없어요.</p>'}
-      ${done.length ? `<button type="button" class="link-btn" onclick="toggleAnswered()">${showAnswered ? '답변 완료 숨기기' : `답변 완료 ${done.length}건 보기`}</button>` : ''}
-      ${showAnswered ? done.map(inquiryCardHtml).join('') : ''}
+      ${done.length ? `
+        <button type="button" class="inquiry-divider" onclick="toggleAnswered()" aria-expanded="${!answeredCollapsed}">
+          <span>답변 완료 ${done.length}</span><span class="chevron${answeredCollapsed ? ' is-collapsed' : ''}" aria-hidden="true">⌃</span>
+        </button>
+        ${answeredCollapsed ? '' : done.map(inquiryCardHtml).join('')}` : ''}
     </div>`;
-}
-
-function toggleAnswered() {
-  showAnswered = !showAnswered;
-  renderInquiries();
 }
 
 async function setInquiryStatus(id, status) {
