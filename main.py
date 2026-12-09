@@ -10,13 +10,15 @@ import uuid
 import base64
 import json
 import hashlib
+import secrets
 import html
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -70,6 +72,39 @@ MARKETS = {
         },
     },
 }
+
+
+# ---------------------------------------------------------------------------
+# 관리자 보호: ADMIN_PASSWORD 환경변수가 있으면 관리자 화면·API에 브라우저 로그인 창(Basic 인증)을 띄운다.
+# 아이디는 아무거나, 비밀번호만 맞으면 통과. 환경변수가 없으면(로컬 개발·테스트) 지금처럼 열려 있다.
+# ---------------------------------------------------------------------------
+ADMIN_PATH_PREFIXES = ("/admin", "/dashboard", "/api/admin/", "/api/stats")
+
+
+def _admin_password_ok(header: str, password: str) -> bool:
+    if not header.startswith("Basic "):
+        return False
+    try:
+        decoded = base64.b64decode(header[6:]).decode("utf-8")
+    except Exception:
+        return False
+    _, _, given = decoded.partition(":")
+    return secrets.compare_digest(given.encode("utf-8"), password.encode("utf-8"))
+
+
+@app.middleware("http")
+async def protect_admin(request: Request, call_next):
+    password = os.environ.get("ADMIN_PASSWORD", "")
+    path = request.url.path
+    if password and (path == "/admin" or path == "/dashboard" or path.startswith(ADMIN_PATH_PREFIXES[2:])):
+        if not _admin_password_ok(request.headers.get("authorization", ""), password):
+            return Response(
+                "관리자 비밀번호가 필요해요",
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="Market Admin", charset="UTF-8"'},
+                media_type="text/plain; charset=utf-8",
+            )
+    return await call_next(request)
 
 
 def current_market_id() -> str:

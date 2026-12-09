@@ -1483,3 +1483,94 @@ button:disabled {
 .ai-overlay-sub { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
 
 body.ai-busy { overflow: hidden; }
+
+/* ---------- 메인 진열대: 상품이 옆으로 천천히 흘러감 ---------- */
+.showcase { margin: 4px -20px 22px; }
+.showcase[hidden] { display: none; }
+
+.showcase-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 20px;
+}
+
+.showcase-head .section-title { margin: 0 0 10px; }
+
+.showcase-more {
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.showcase-window {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+}
+
+.showcase-track {
+  display: flex;
+  gap: 12px;
+  width: max-content;
+  padding: 6px 20px 10px;
+  animation: showcase-scroll var(--showcase-duration, 50s) linear infinite;
+}
+
+.showcase-track:hover,
+.showcase-track:focus-within,
+.showcase-track.paused { animation-play-state: paused; }
+
+@keyframes showcase-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* 움직임 줄이기 설정이면 자동으로 흐르지 않고 손으로 넘기는 목록 */
+@media (prefers-reduced-motion: reduce) {
+  .showcase-window { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+  .showcase-track { animation: none; }
+  .showcase-card[aria-hidden="true"] { display: none; }
+}
+
+.showcase-card {
+  flex: none;
+  width: var(--showcase-card, 132px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.showcase-photo {
+  display: block;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--cream-soft, #f6efe7);
+}
+
+.showcase-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.showcase-title {
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.showcase-title em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--brand);
+  margin-right: 4px;
+}
+
+.showcase-price { font-size: 13px; font-weight: 700; }

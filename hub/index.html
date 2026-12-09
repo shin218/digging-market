@@ -84,9 +84,7 @@
     box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
   }
 
-  .market:hover { transform: translateY(-3px); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14); }
-  .market:active { transform: translateY(0); }
-  .market:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+
 
   .enter {
     display: inline-flex;
@@ -285,6 +283,39 @@
     box-shadow: 0 4px 0 #b80f15;
     padding: 12px 26px;
   }
+
+  /* 들어가기 + 관리자 버튼 */
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: auto;
+    align-self: stretch;
+  }
+
+  .actions .enter {
+    margin-top: 0;
+    align-self: auto;
+    text-decoration: none;
+    transition: transform 0.15s ease;
+  }
+
+  .actions .enter:first-child { flex: 1; justify-content: center; }
+  .actions .enter:hover { transform: translateY(-2px); }
+  .actions .enter:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+
+  .m25 .enter.admin {
+    background: transparent;
+    color: #3a322e;
+    border: 1px solid #3a322e;
+  }
+
+  .m26 .enter.admin {
+    background: #fff;
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    box-shadow: 0 4px 0 var(--ink);
+    padding: 12px 18px;
+  }
 </style>
 </head>
 <body>
@@ -295,7 +326,7 @@
   </header>
 
   <div class="markets">
-    <a class="market m25" href="https://christmas-market-2bjb.onrender.com/">
+    <div class="market m25">
       <p class="top"><span>christmas</span><span>vol. 12/25</span></p>
       <div class="prints" aria-hidden="true">
         <figure class="print print-b"><img src="img/25-print-2.jpg" alt="" /></figure>
@@ -304,18 +335,24 @@
       <p class="word" lang="en">Macha<br />Fleamarket</p>
       <p class="date" aria-label="12월 25일 13시부터 18시"><span class="d">12/<em>25</em></span><span class="t">13:00 – 18:00</span></p>
       <p class="lineup" lang="en">fleamarket · dj · exhibition</p>
-      <span class="enter">12/25 마켓 들어가기 →</span>
-    </a>
+      <div class="actions">
+        <a class="enter" href="https://christmas-market-2bjb.onrender.com/">12/25 마켓 들어가기 →</a>
+        <a class="enter admin" href="https://christmas-market-2bjb.onrender.com/admin">관리자 →</a>
+      </div>
+    </div>
 
-    <a class="market m26" href="https://santa-market.onrender.com/">
+    <div class="market m26">
       <span class="garland" aria-hidden="true"></span>
       <p class="kicker">산타는 퇴근하셨답니다.</p>
       <h2 class="title">산타 퇴근 후,<br />플리마켓</h2>
       <p class="en" lang="en">Santa Off the Clock - Flea Market</p>
       <img src="img/26-santa.webp" alt="트리 옆 침대에 엎드려 잠든 산타 일러스트" />
       <p class="when">12.26 (토) 13:00 – 22:00</p>
-      <span class="enter">12/26 마켓 들어가기 →</span>
-    </a>
+      <div class="actions">
+        <a class="enter" href="https://santa-market.onrender.com/">12/26 마켓 들어가기 →</a>
+        <a class="enter admin" href="https://santa-market.onrender.com/admin">관리자 →</a>
+      </div>
+    </div>
   </div>
 </main>
 </body>
