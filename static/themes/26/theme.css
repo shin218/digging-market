@@ -808,3 +808,18 @@ select,
 .showcase-title { font-family: var(--round); font-size: 13px; }
 .showcase-title em { color: #fff; background: var(--ink); padding: 0 5px; border-radius: 999px; }
 .showcase-price { font-family: var(--round); font-weight: 400; color: var(--brand); font-size: 15px; }
+
+.showcase-stamp {
+  font-family: var(--round);
+  font-weight: 400;
+  font-size: 13px;
+  border-radius: 999px;
+  border-width: 2.5px;
+  background: rgba(255, 251, 241, 0.85);
+}
+
+.liked-link {
+  font-family: var(--round);
+  font-weight: 400;
+  font-size: 16px;
+}

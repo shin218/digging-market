@@ -1574,3 +1574,42 @@ body.ai-busy { overflow: hidden; }
 }
 
 .showcase-price { font-size: 13px; font-weight: 700; }
+
+/* 상품이 4개 미만이면 흐르지 않고 나란히 (넘치면 손으로 넘김) */
+.showcase-track.is-static { animation: none; width: auto; }
+.showcase-window:has(.is-static) { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+
+.showcase-photo { position: relative; }
+
+.showcase-card.is-closed .showcase-photo img { opacity: 0.45; filter: grayscale(0.6); }
+.showcase-card.is-closed .showcase-title,
+.showcase-card.is-closed .showcase-price { opacity: 0.55; }
+
+.showcase-stamp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-12deg);
+  padding: 4px 9px;
+  border: 2px solid var(--brand);
+  border-radius: 4px;
+  color: var(--brand);
+  background: rgba(255, 255, 255, 0.75);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+/* 메인: 찜한 것 바로가기 (카테고리 칸 대신 한 줄) */
+.liked-link {
+  display: block;
+  width: fit-content;
+  margin: 18px auto 4px;
+  padding: 6px 12px;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.liked-link .liked-heart { margin-right: 2px; }
