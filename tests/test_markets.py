@@ -52,3 +52,11 @@ def test_denied_page_is_themed_and_403(monkeypatch):
 def test_config_reports_market(monkeypatch):
     monkeypatch.setenv("MARKET", "25")
     assert client.get("/api/config").json()["market"] == "25"
+
+
+def test_static_assets_have_version_for_cache_busting(monkeypatch):
+    monkeypatch.setenv("MARKET", "25")
+    page = client.get("/my?token=x").text
+    assert f'/static/style.css?v={main.ASSET_VERSION}"' in page
+    assert f'/static/themes/25/theme.css?v={main.ASSET_VERSION}"' in page
+    assert f'/static/seller-tabs.js?v={main.ASSET_VERSION}"' in page

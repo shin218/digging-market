@@ -764,14 +764,17 @@ select,
 
 .tab-count {
   background: var(--ink);
+  border-color: var(--ink);
   color: #fff;
   font-family: var(--round);
 }
+
+.inquiry-divider { font-family: var(--round); font-weight: 400; font-size: 14px; color: var(--ink); }
+.inquiry-divider::before, .inquiry-divider::after { border-top: 1.5px dashed rgba(26, 26, 26, 0.35); }
+.inquiry-fold { font-family: var(--round); font-size: 13px; color: var(--ink); }
 
 .seller-tabs .tag.selectable.active .tab-count {
   background: #fff;
   color: var(--ink);
 }
 
-.inquiry-divider { font-family: var(--round); font-size: 14px; color: var(--ink); }
-.inquiry-divider::before, .inquiry-divider::after { border-top: 1.5px dashed rgba(26, 26, 26, 0.3); }

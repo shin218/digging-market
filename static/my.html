@@ -269,13 +269,14 @@ function renderInquiries() {
   const done = inquiries.filter(q => q.status === 'answered');
   box.innerHTML = `
     <div class="inquiry-inbox">
-      <p class="field-hint" style="margin:-4px 0 10px;">문의와 답변은 상품 밑에 모든 고객에게 보여요(🔒 표시는 문의한 고객에게만). 연락처로 직접 답했다면 '연락처로 답했어요'를 눌러주세요. 부적절한 문의는 '숨기기'로 내릴 수 있어요.</p>
+      <p class="field-hint inquiry-hint">문의와 답변은 상품 밑에 모든 고객에게 보여요(🔒 표시는 문의한 고객에게만). 연락처로 직접 답했다면 '연락처로 답했어요'를 눌러주세요. 부적절한 문의는 '숨기기'로 내릴 수 있어요.</p>
       ${open.length ? open.map(inquiryCardHtml).join('') : '<p class="field-hint">답을 기다리는 문의가 없어요.</p>'}
       ${done.length ? `
-        <button type="button" class="inquiry-divider" onclick="toggleAnswered()" aria-expanded="${!answeredCollapsed}">
-          <span>답변 완료 ${done.length}</span><span class="chevron${answeredCollapsed ? ' is-collapsed' : ''}" aria-hidden="true">⌃</span>
-        </button>
-        ${answeredCollapsed ? '' : done.map(inquiryCardHtml).join('')}` : ''}
+        <div class="inquiry-divider"><span>답변 완료 ${done.length}건</span></div>
+        ${answeredCollapsed ? '' : done.map(inquiryCardHtml).join('')}
+        <button type="button" class="inquiry-fold" onclick="toggleAnswered()" aria-expanded="${!answeredCollapsed}">
+          ${answeredCollapsed ? '펼치기 <span aria-hidden="true">⌄</span>' : '접기 <span aria-hidden="true">⌃</span>'}
+        </button>` : ''}
     </div>`;
 }
 

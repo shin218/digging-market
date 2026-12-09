@@ -778,11 +778,15 @@ select,
 }
 
 .tab-count {
-  background: transparent;
   font-family: var(--serif-ko);
   font-weight: 400;
-  color: var(--muted);
-  padding: 0 2px;
+  font-size: 10px;
+  border-color: currentColor;
 }
 
-.inquiry-divider { font-family: var(--serif); font-style: italic; font-size: 15px; }
+.seller-tabs { margin-bottom: 24px; }
+
+.inquiry-divider { font-family: var(--serif-ko); font-weight: 400; letter-spacing: 1px; color: var(--ink); }
+.inquiry-divider::before, .inquiry-divider::after { border-top-color: var(--ink); opacity: 0.35; }
+.inquiry-fold { font-family: var(--serif-ko); }
+
