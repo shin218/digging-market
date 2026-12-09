@@ -105,57 +105,67 @@ input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 3px rgba(168, 69, 
 }
 
 .print--a {
-  width: 62%;
-  height: 270px;
-  left: 4%;
-  top: 22px;
-  transform: rotate(-3deg);
+  width: 88%;
+  height: 215px;
+  left: 0;
+  top: 58px;
+  transform: rotate(-2deg);
   z-index: 2;
 }
 
 .print--b {
-  width: 48%;
-  height: 190px;
+  width: 36%;
+  height: 165px;
   right: 2%;
   top: 0;
-  transform: rotate(4deg);
+  transform: rotate(5deg);
 }
 
-.hero-25__word {
+.hero .hero-25__word {
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-weight: 500;
-  font-size: clamp(56px, 17vw, 76px);
-  line-height: 0.95;
-  letter-spacing: -1px;
-  margin: 0;
+  font-size: clamp(50px, 15vw, 66px);
+  line-height: 0.98;
+  letter-spacing: -0.5px;
+  margin: 10px 0 0;
   color: var(--ink);
 }
 
 .hero-25__date {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   font-family: var(--serif);
-  font-size: 40px;
-  line-height: 1;
-  margin: 2px 0 0;
-  text-align: right;
   color: var(--ink);
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.hero-25__date .d {
+  font-size: 38px;
+  line-height: 1;
 }
 
 .hero-25__date em {
   font-style: italic;
   color: var(--brand);
-  font-size: 52px;
+  font-size: 48px;
 }
 
-.hero .hero-25__name {
-  font-family: var(--serif-ko);
-  font-weight: 400;
-  font-size: 15px;
-  letter-spacing: 6px;
-  color: var(--ink);
-  margin: 18px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
+.hero-25__date .t {
+  font-size: 22px;
+  font-style: italic;
+}
+
+.hero-25__lineup {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 18px;
+  color: var(--muted);
+  margin: 6px 0 0;
+  letter-spacing: 0.3px;
 }
 
 /* ---------- 날짜·시간·장소: 이모지 대신 작은 이탤릭 라벨 ---------- */

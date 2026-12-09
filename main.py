@@ -45,12 +45,16 @@ MARKETS = {
         "event_defaults": {},
     },
     "25": {
-        "name": "크리스마스 마켓",
-        "short_name": "크리스마스 마켓",
-        "description": "Fleamarket 12/25",
-        "theme_color": "#161616",
-        "background_color": "#EAE6DF",
-        "event_defaults": {"event_date": "12.25 (금)"},
+        "name": "Macha Fleamarket",
+        "short_name": "Macha",
+        "description": "Macha Fleamarket 12/25",
+        "theme_color": "#3A322E",
+        "background_color": "#F6F0E6",
+        "event_defaults": {
+            "event_date": "12.25 (금)",
+            "event_time": "13:00 – 18:00",
+            "event_place": "남가좌동 333-12 F1, B1",
+        },
     },
     "26": {
         "name": "산타 퇴근 후, 플리마켓",
