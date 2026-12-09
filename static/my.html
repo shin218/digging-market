@@ -62,6 +62,7 @@
 
   <div class="content">
     <div id="status-banner" style="font-size:13px; color:var(--muted); margin-bottom:12px;">확인 중...</div>
+    <div id="inquiry-inbox"></div>
     <div id="item-list"></div>
   </div>
 </div>
@@ -120,9 +121,148 @@ async function loadMyItems() {
     banner.textContent = `총 ${items.length}개 등록됨` + (pendingOrders ? ` · 연락할 구매자 ${pendingOrders}명` : '');
     itemTitles = Object.fromEntries(items.map(i => [i.id, i.title]));
     listEl.innerHTML = items.map(renderItemCard).join('');
+    loadInquiries();
   } catch (err) {
     banner.textContent = '⚠️ 접근 권한이 없어요. 셀러용 QR코드로 다시 접속해주세요.';
   }
+}
+
+// ---------------- 받은 문의 ----------------
+let inquiries = [];
+let showAnswered = false;
+
+async function loadInquiries() {
+  try {
+    const res = await fetch(`/api/sellers/${encodeURIComponent(token)}/inquiries`);
+    if (!res.ok) throw new Error();
+    inquiries = await res.json();
+    renderInquiries();
+  } catch (err) {
+    document.getElementById('inquiry-inbox').innerHTML = '';
+  }
+}
+
+function inquiryTime(createdAt) {
+  const d = new Date(createdAt.replace(' ', 'T') + 'Z');
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+const editingReplies = new Set();
+
+function inquiryCardHtml(q) {
+  const done = q.status === 'answered';
+  const editing = editingReplies.has(q.id) || !done;
+  let body;
+  if (editing) {
+    body = `
+      <div class="inquiry-reply-form">
+        <textarea id="reply-${q.id}" maxlength="300" rows="2" placeholder="${q.is_private ? '답변은 문의한 고객에게만 보여요' : '답변은 상품 밑에 모든 고객에게 보여요'}">${escapeHtml(q.reply || '')}</textarea>
+        <div class="inquiry-actions">
+          ${done
+            ? `<button type="button" class="link-btn" onclick="cancelReplyEdit('${q.id}')">취소</button>`
+            : `<button type="button" class="link-btn" onclick="setInquiryStatus('${q.id}', 'answered')">연락처로 답했어요</button>`}
+          <button type="button" class="btn-outline inquiry-done-btn" onclick="sendReply('${q.id}')">답변 보내기</button>
+        </div>
+      </div>`;
+  } else if (q.reply) {
+    body = `
+      <p class="inquiry-reply"><b>내 답변</b>${escapeHtml(q.reply)}</p>
+      <div class="inquiry-actions"><button type="button" class="link-btn" onclick="editReply('${q.id}')">답변 수정</button></div>`;
+  } else {
+    body = `
+      <div class="inquiry-actions">
+        <span class="field-hint" style="margin:0 auto 0 0;">연락처로 답변 완료</span>
+        <button type="button" class="link-btn" onclick="setInquiryStatus('${q.id}', 'open')">다시 열기</button>
+      </div>`;
+  }
+  return `
+    <div class="inquiry-card${(done && !editing) || q.hidden ? ' is-done' : ''}">
+      <div class="inquiry-head">
+        <span class="inquiry-item">${q.is_private ? '🔒 ' : ''}${escapeHtml(q.item_title)}${q.hidden ? ' · 숨김' : ''}</span>
+        <span class="inquiry-time">${inquiryTime(q.created_at)}
+          <button type="button" class="link-btn inquiry-hide" onclick="setInquiryHidden('${q.id}', ${q.hidden ? 'false' : 'true'})">${q.hidden ? '숨김 해제' : '숨기기'}</button>
+        </span>
+      </div>
+      <p class="inquiry-message">${escapeHtml(q.message)}</p>
+      <p class="inquiry-buyer">👤 <strong>${escapeHtml(q.buyer_name)}</strong> · ${escapeHtml(q.buyer_contact)}</p>
+      ${body}
+    </div>`;
+}
+
+function editReply(id) {
+  editingReplies.add(id);
+  renderInquiries();
+  const el = document.getElementById(`reply-${id}`);
+  if (el) el.focus();
+}
+
+function cancelReplyEdit(id) {
+  editingReplies.delete(id);
+  renderInquiries();
+}
+
+async function setInquiryHidden(id, hidden) {
+  if (hidden && !confirm('이 문의를 상품 페이지에서 숨길까요? 고객에게 더 이상 보이지 않아요.')) return;
+  const res = await fetch(`/api/sellers/${encodeURIComponent(token)}/inquiries/${encodeURIComponent(id)}/hidden`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hidden }),
+  });
+  if (!res.ok) return showToast('처리하지 못했어요. 다시 시도해주세요');
+  const q = inquiries.find(x => x.id === id);
+  if (q) q.hidden = hidden ? 1 : 0;
+  renderInquiries();
+}
+
+async function sendReply(id) {
+  const reply = document.getElementById(`reply-${id}`).value.trim();
+  if (!reply) return showToast('답변 내용을 입력해주세요');
+  const res = await fetch(`/api/sellers/${encodeURIComponent(token)}/inquiries/${encodeURIComponent(id)}/reply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reply }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    return showToast(typeof body.detail === 'string' ? body.detail : '답변을 저장하지 못했어요');
+  }
+  const q = inquiries.find(x => x.id === id);
+  if (q) { q.reply = reply; q.status = 'answered'; }
+  editingReplies.delete(id);
+  renderInquiries();
+  showToast('답변을 남겼어요');
+}
+
+function renderInquiries() {
+  const box = document.getElementById('inquiry-inbox');
+  if (!inquiries.length) { box.innerHTML = ''; return; }
+  const open = inquiries.filter(q => q.status === 'open');
+  const done = inquiries.filter(q => q.status === 'answered');
+  box.innerHTML = `
+    <div class="inquiry-inbox">
+      <p class="section-title" style="margin-top:0;">📮 받은 문의 ${open.length ? `<span class="inquiry-count">${open.length}</span>` : ''}</p>
+      <p class="field-hint" style="margin:-4px 0 10px;">문의와 답변은 상품 밑에 모든 고객에게 보여요(🔒 표시는 문의한 고객에게만). 연락처로 직접 답했다면 '연락처로 답했어요'를 눌러주세요. 부적절한 문의는 '숨기기'로 내릴 수 있어요.</p>
+      ${open.length ? open.map(inquiryCardHtml).join('') : '<p class="field-hint">답을 기다리는 문의가 없어요.</p>'}
+      ${done.length ? `<button type="button" class="link-btn" onclick="toggleAnswered()">${showAnswered ? '답변 완료 숨기기' : `답변 완료 ${done.length}건 보기`}</button>` : ''}
+      ${showAnswered ? done.map(inquiryCardHtml).join('') : ''}
+    </div>`;
+}
+
+function toggleAnswered() {
+  showAnswered = !showAnswered;
+  renderInquiries();
+}
+
+async function setInquiryStatus(id, status) {
+  const res = await fetch(`/api/sellers/${encodeURIComponent(token)}/inquiries/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) return showToast('처리하지 못했어요. 다시 시도해주세요');
+  const q = inquiries.find(x => x.id === id);
+  if (q) q.status = status;
+  renderInquiries();
 }
 
 function statusLabel(status) {

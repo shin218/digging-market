@@ -27,7 +27,7 @@
       <span class="tag selectable active" data-value="전체">전체</span>
       <span id="category-filter-slot"></span>
       <span class="tag selectable" id="liked-only-toggle">♡ 찜한 것</span>
-      <span class="tag selectable" id="my-activity-toggle" style="white-space:nowrap;">🔨 내 입찰·구매</span>
+      <span class="tag selectable" id="my-activity-toggle" style="white-space:nowrap;">📌 내 입찰·구매·문의<span class="reply-dot" id="reply-dot" hidden></span></span>
     </div>
 
     <div class="item-list" id="item-list">
@@ -300,7 +300,7 @@ async function loadItems() {
 
     if (items.length === 0) {
       if (myActivity) {
-        listEl.innerHTML = '<div class="empty-state">아직 입찰하거나 구매한 상품이 없어요.<br>🔨 경매 상품에 입찰해보세요</div>';
+        listEl.innerHTML = '<div class="empty-state">아직 입찰·구매하거나 문의한 상품이 없어요.<br>🔨 경매 상품에 입찰해보세요</div>';
       } else {
         listEl.innerHTML = emptyMessage();
       }
@@ -372,6 +372,11 @@ function renderItem(item) {
       ? ` (내 최고 ${won(item.my_max_bid)})` : '';
     pill = `<span class="state-pill ${cls}">${text}${extra}</span>`;
   }
+  if (item.my_inquiry === 'replied') {
+    pill += `<span class="state-pill good">💬 셀러가 답했어요</span>`;
+  } else if (item.my_inquiry === 'waiting') {
+    pill += `<span class="state-pill done">📮 답변 기다리는 중</span>`;
+  }
 
   return `
     <div class="item-card${isClosed ? ' is-closed' : ''}" data-id="${escapeAttr(item.id)}">
@@ -439,13 +444,153 @@ let detailItem = null;
 let pollTimer = null;
 let actionsRenderedFor = null; // 경매 입력폼을 매 폴링마다 다시 그리면 입력값이 날아가므로 한 번만 그린다
 
+// 셀러 연락 수단: 인스타가 있으면 인스타, 없으면 연락처(전화). 둘 다 없을 때만 부스 안내
 function contactButtonHtml(item, label) {
   if (item.contact_link) {
     return `<a href="https://instagram.com/${encodeURIComponent(item.contact_link)}" target="_blank" rel="noopener" style="text-decoration:none;">
-        <button class="btn-primary btn-block">💬 ${label || '셀러에게 연락하기'}</button>
+        <button class="btn-primary btn-block">💬 셀러에게 DM 보내기</button>
       </a>`;
   }
+  if (item.contact_phone) {
+    // 문자 앱을 열고 문의 내용을 미리 채운다. "?&body="는 아이폰·안드로이드 둘 다 알아듣는 형식
+    const num = String(item.contact_phone).replace(/[^\d+]/g, '');
+    const market = document.title.split(' · ').pop();
+    const body = encodeURIComponent(`[${market}] '${item.title}' 문의드려요`);
+    return `<a href="sms:${num}?&body=${body}" style="text-decoration:none;">
+        <button class="btn-primary btn-block">✉️ 셀러에게 문자 보내기</button>
+      </a>
+      <p class="sms-number" style="text-align:center; font-size:12px; color:var(--muted); margin:6px 0 0;">셀러 연락처 ${escapeHtml(item.contact_phone)}</p>`;
+  }
   return `<p style="text-align:center; color:var(--muted); font-size:13px;">${item.booth_number ? boothLabel(item.booth_number) + '에서 직접 만나보세요' : '현장에서 셀러를 찾아주세요'}</p>`;
+}
+
+// ---------------------------------------------------------------------------
+// 문의 남기기: 질문 + 내 연락처를 셀러에게 남기면, 셀러가 그 연락처로 답한다
+// ---------------------------------------------------------------------------
+// 이 브라우저(buyer_token)에서 남긴 문의와 셀러 답변. 새 답변은 '내 입찰·구매·문의' 칩에 빨간 점으로 알린다
+let myInquiries = [];
+
+function seenReplies() {
+  try { return new Set(JSON.parse(localStorage.getItem('seen_replies') || '[]')); } catch (e) { return new Set(); }
+}
+
+function markRepliesSeen(ids) {
+  const seen = seenReplies();
+  ids.forEach(id => seen.add(id));
+  try { localStorage.setItem('seen_replies', JSON.stringify([...seen])); } catch (e) {}
+  updateReplyDot();
+}
+
+function updateReplyDot() {
+  const seen = seenReplies();
+  const unseen = myInquiries.some(q => q.reply && !seen.has(q.id));
+  document.getElementById('reply-dot').hidden = !unseen;
+}
+
+async function loadMyInquiries() {
+  try {
+    const res = await fetch(`/api/buyers/${encodeURIComponent(getBuyer().token)}/inquiries`);
+    myInquiries = res.ok ? await res.json() : [];
+  } catch (e) {
+    myInquiries = [];
+  }
+  updateReplyDot();
+}
+
+function qnaTime(createdAt) {
+  const d = new Date(String(createdAt).replace(' ', 'T') + 'Z');
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+// 상품 밑 공개 Q&A. 닉네임은 서버에서 가려서 오고, 비공개 문의는 내 것만 온다
+function qnaListHtml(list) {
+  if (!list.length) return '';
+  return `<div class="my-qna">
+    <p class="my-qna-title">상품 문의 ${list.length}</p>
+    ${list.map(q => `
+      <div class="qna">
+        <p class="qna-meta">${escapeHtml(q.asker)}${q.mine ? ' (나)' : ''} · ${qnaTime(q.created_at)}${q.is_private ? ' · 🔒 셀러에게만 보이는 문의' : ''}</p>
+        <p class="q"><span>Q</span>${escapeHtml(q.message)}</p>
+        ${q.reply
+          ? `<p class="a"><span>A</span>${escapeHtml(q.reply)}</p>`
+          : '<p class="a waiting">셀러 답변을 기다리고 있어요</p>'}
+      </div>`).join('')}
+  </div>`;
+}
+
+let qnaSeq = 0;
+
+async function renderInquirySection(item) {
+  const el = document.getElementById('detail-inquiry');
+  if (!el || !detailItem || detailItem.id !== item.id) return;
+  const seq = ++qnaSeq;
+  let list = [];
+  try {
+    const res = await fetch(`/api/items/${encodeURIComponent(item.id)}/inquiries?buyer_token=${encodeURIComponent(getBuyer().token)}`);
+    if (res.ok) list = await res.json();
+  } catch (e) { /* 목록을 못 불러와도 문의는 남길 수 있게 */ }
+  if (seq !== qnaSeq || !detailItem || detailItem.id !== item.id) return;
+  el.innerHTML = qnaListHtml(list) + (item.status === 'sold_out' ? '' : inquiryToggleHtml());
+  markRepliesSeen(list.filter(q => q.mine && q.reply).map(q => q.id));
+}
+
+function inquiryToggleHtml() {
+  return `<button type="button" class="inquiry-toggle" onclick="openInquiryForm()">📮 이 상품에 대해 문의하기</button>`;
+}
+
+function openInquiryForm() {
+  const p = getBuyer();
+  document.getElementById('detail-inquiry').innerHTML = `
+    <div class="inquiry-box ph-no-capture">
+      <label for="inquiry-message">문의 남기기</label>
+      <textarea id="inquiry-message" maxlength="300" rows="3" placeholder="예: 사이즈가 어떻게 되나요? / 3시쯤 가도 남아 있을까요?"></textarea>
+      <div class="buyer-fields">
+        <input type="text" id="inquiry-name" maxlength="20" value="${escapeAttr(p.name || '')}" placeholder="닉네임" aria-label="닉네임" />
+        <input type="text" id="inquiry-contact" maxlength="50" value="${escapeAttr(p.contact || '')}" placeholder="인스타 ID 또는 전화번호" aria-label="답을 받을 연락처" />
+      </div>
+      <label class="private-check"><input type="checkbox" id="inquiry-private" /> 🔒 셀러에게만 보이기</label>
+      <p class="field-hint" style="margin:6px 0 12px;">문의와 답변은 이 상품 밑에 닉네임을 가려서 모두에게 보여요. 전화번호 같은 개인정보는 적지 말아주세요. 흥정·예약처럼 공개하기 싫은 문의는 '셀러에게만 보이기'를 선택하세요. 연락처는 셀러에게만 전달돼요.</p>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn-outline" style="flex:1;" onclick="closeInquiryForm()">취소</button>
+        <button type="button" class="btn-primary" style="flex:2;" id="inquiry-submit" onclick="submitInquiry()">문의 보내기</button>
+      </div>
+    </div>`;
+  document.getElementById('inquiry-message').focus();
+}
+
+function closeInquiryForm() {
+  renderInquirySection(detailItem);
+}
+
+async function submitInquiry() {
+  const message = document.getElementById('inquiry-message').value.trim();
+  const name = document.getElementById('inquiry-name').value.trim();
+  const contact = document.getElementById('inquiry-contact').value.trim();
+  const isPrivate = document.getElementById('inquiry-private').checked;
+  if (!message) return showToast('문의 내용을 입력해주세요');
+  if (!name || !contact) return showToast('닉네임과 답을 받을 연락처를 입력해주세요');
+  const btn = document.getElementById('inquiry-submit');
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/items/${encodeURIComponent(detailItem.id)}/inquiries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ buyer_token: getBuyer().token, buyer_name: name, buyer_contact: contact, message, is_private: isPrivate }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(typeof body.detail === 'string' ? body.detail : '문의를 보내지 못했어요');
+    }
+    saveBuyer(name, contact);
+    dmTrack('inquiry_sent', { item_id: detailItem.id, category: detailItem.category });
+    loadMyInquiries();
+    await renderInquirySection(detailItem);
+    document.getElementById('detail-inquiry').insertAdjacentHTML('afterbegin',
+      `<div class="result-box">📮 문의를 남겼어요. 셀러가 답하면 이 상품 밑에 달려요.</div>`);
+  } catch (err) {
+    showToast(err.message);
+    btn.disabled = false;
+  }
 }
 
 function openDetail(itemId) {
@@ -473,7 +618,9 @@ function openDetail(itemId) {
     ${item.description ? `<p class="detail-desc">${escapeHtml(item.description)}</p>` : ''}
     <div id="detail-body"></div>
     <div id="detail-contact"></div>
+    <div id="detail-inquiry"></div>
   `;
+  renderInquirySection(item);
   content.scrollTop = 0;
   document.getElementById('modal').style.display = 'flex';
   document.body.style.overflow = 'hidden'; // 뒤 페이지가 같이 스크롤되지 않게
@@ -544,7 +691,7 @@ function renderFixedDetail(item) {
   } else if (item.buy_now_available) {
     html += `<div id="buyer-slot" class="ph-no-capture">${buyerBoxHtml()}</div>
       <button class="btn-primary btn-block" id="buy-now-btn" onclick="submitBuyNow()">⚡ ${won(item.display_price)}에 즉시구매</button>`;
-    contact.innerHTML = contactButtonHtml(item, '구매 전에 셀러에게 문의하기').replace('btn-primary', 'btn-outline');
+    contact.innerHTML = contactButtonHtml(item).replace('btn-primary', 'btn-outline');
   } else {
     html += `<div id="closed-slot">${closedNoticeHtml(item)}</div>`;
     checkMyPurchase(item); // 내가 산 상품이면 안내를 '구매 확정'으로 교체
@@ -808,6 +955,7 @@ if (likedOnly) {
 
 loadCategoryFilters();
 loadItems();
+loadMyInquiries();
 </script>
 </body>
 </html>

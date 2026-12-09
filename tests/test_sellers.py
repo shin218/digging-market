@@ -13,13 +13,23 @@ import main
 
 
 _auto_booth = itertools.count(500)
+_auto_phone = itertools.count(1000)
 
 
-def create(client, name, booth=None, insta=""):
-    """부스는 필수라서, 테스트가 부스를 신경 쓰지 않을 땐 겹치지 않는 번호를 자동으로 채운다"""
+def auto_phone():
+    n = next(_auto_phone)
+    return f"010-{n:04d}-{n:04d}"
+
+
+def create(client, name, booth=None, insta="", phone=None):
+    """부스는 필수이고 인스타/연락처 중 하나도 필수라서, 테스트가 신경 쓰지 않을 땐 겹치지 않는 값을 자동으로 채운다"""
     if booth is None:
         booth = f"Z{next(_auto_booth)}"
-    return client.post("/api/admin/sellers", json={"seller_name": name, "booth_number": booth, "contact_link": insta})
+    if phone is None:
+        phone = "" if insta else auto_phone()
+    return client.post("/api/admin/sellers", json={
+        "seller_name": name, "booth_number": booth, "contact_link": insta, "contact_phone": phone,
+    })
 
 
 def test_same_name_is_allowed_with_warning(client):

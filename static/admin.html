@@ -27,6 +27,7 @@
       <span class="tag selectable active" id="tab-sellers" onclick="switchTab('sellers')">셀러 관리</span>
       <span class="tag selectable" id="tab-categories" onclick="switchTab('categories')">카테고리 관리</span>
       <span class="tag selectable" id="tab-event" onclick="switchTab('event')">행사 정보</span>
+      <span class="tag selectable" id="tab-inquiries" onclick="switchTab('inquiries')">문의 관리</span>
     </div>
 
     <div id="panel-sellers">
@@ -44,6 +45,7 @@
         <input type="text" id="booth-number" placeholder="예: 7" required />
         <p class="field-error" id="err-booth_number"></p>
 
+        <p class="field-hint" style="margin:4px 0 8px;">인스타그램 아이디와 연락처 중 <strong>하나는 필수</strong>예요. 둘 다 있으면 구매자에게는 인스타가 먼저 보여요.</p>
         <label>인스타그램 아이디</label>
         <div style="display:flex; gap:8px; align-items:flex-start;">
           <div style="flex:1;">
@@ -55,6 +57,10 @@
           </div>
           <button type="button" class="btn-outline" style="width:auto; padding:10px 14px; white-space:nowrap; margin-top:0;" onclick="testInstagramLink('contact-link')">테스트</button>
         </div>
+
+        <label>연락처</label>
+        <input type="tel" id="contact-phone" placeholder="예: 010-1234-5678" inputmode="tel" />
+        <p class="field-error" id="err-contact_phone"></p>
 
         <button type="submit" class="btn-primary" id="seller-submit">셀러 등록 + QR 발급</button>
       </form>
@@ -91,6 +97,15 @@
 
       <p class="section-title" style="margin-top:0;">등록된 카테고리</p>
       <div id="category-list"></div>
+    </div>
+
+    <div id="panel-inquiries" style="display:none;">
+      <p style="font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height:1.6;">
+        모든 상품의 고객 문의예요. 삭제 요청이 오거나 문제가 되는 문의는 여기서 완전히 지울 수 있어요.<br>
+        문의에는 고객 연락처가 들어 있어서, 행사가 끝나면 '전체 삭제'로 지워주세요.
+      </p>
+      <div id="inquiry-admin-list"></div>
+      <button type="button" class="btn-outline" style="margin-top:16px; color:var(--danger, #c0392b); border-color:currentColor;" onclick="deleteAllInquiries()">문의 전체 삭제</button>
     </div>
 
     <div id="panel-event" style="display:none;">
@@ -142,6 +157,45 @@ function testInstagramLink(inputId) {
   window.open(`https://instagram.com/${handle}`, '_blank');
 }
 
+// ---------------- 문의 관리 ----------------
+async function loadAdminInquiries() {
+  const listEl = document.getElementById('inquiry-admin-list');
+  const res = await fetch('/api/admin/inquiries');
+  const list = await res.json();
+  if (!list.length) {
+    listEl.innerHTML = '<div class="empty-state">문의가 없어요.</div>';
+    return;
+  }
+  listEl.innerHTML = list.map(q => `
+    <div class="inquiry-card${q.hidden ? ' is-done' : ''}">
+      <div class="inquiry-head">
+        <span class="inquiry-item">${q.is_private ? '🔒 ' : ''}${escapeHtml(q.item_title || '(삭제된 상품)')} · ${escapeHtml(q.seller_name || '')}${q.hidden ? ' · 셀러가 숨김' : ''}</span>
+        <span class="inquiry-time">${escapeHtml(q.created_at.slice(5, 16))}</span>
+      </div>
+      <p class="inquiry-message">${escapeHtml(q.message)}</p>
+      ${q.reply ? `<p class="inquiry-reply"><b>답변</b>${escapeHtml(q.reply)}</p>` : ''}
+      <div class="inquiry-actions">
+        <span class="field-hint" style="margin:0 auto 0 0;">${escapeHtml(q.buyer_name)}</span>
+        <button type="button" class="link-btn" onclick="deleteInquiry('${q.id}')">삭제</button>
+      </div>
+    </div>`).join('');
+}
+
+async function deleteInquiry(id) {
+  if (!confirm('이 문의를 완전히 삭제할까요? 되돌릴 수 없어요.')) return;
+  const res = await fetch(`/api/admin/inquiries/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  showToast(res.ok ? '삭제했어요' : '삭제하지 못했어요');
+  loadAdminInquiries();
+}
+
+async function deleteAllInquiries() {
+  if (!confirm('모든 문의와 답변을 삭제할까요? 되돌릴 수 없어요.')) return;
+  const res = await fetch('/api/admin/inquiries', { method: 'DELETE' });
+  const body = await res.json().catch(() => ({}));
+  showToast(res.ok ? `문의 ${body.deleted}건을 삭제했어요` : '삭제하지 못했어요');
+  loadAdminInquiries();
+}
+
 function switchTab(tab) {
   document.getElementById('tab-sellers').classList.toggle('active', tab === 'sellers');
   document.getElementById('tab-categories').classList.toggle('active', tab === 'categories');
@@ -149,6 +203,9 @@ function switchTab(tab) {
   document.getElementById('panel-sellers').style.display = tab === 'sellers' ? 'block' : 'none';
   document.getElementById('panel-categories').style.display = tab === 'categories' ? 'block' : 'none';
   document.getElementById('panel-event').style.display = tab === 'event' ? 'block' : 'none';
+  document.getElementById('tab-inquiries').classList.toggle('active', tab === 'inquiries');
+  document.getElementById('panel-inquiries').style.display = tab === 'inquiries' ? 'block' : 'none';
+  if (tab === 'inquiries') loadAdminInquiries();
   if (tab === 'categories') loadCategories();
   if (tab === 'event') loadEventSettings();
 }
@@ -159,8 +216,10 @@ const SELLER_INPUTS = {
   seller_name: 'seller-name',
   booth_number: 'booth-number',
   contact_link: 'contact-link',
+  contact_phone: 'contact-phone',
 };
-const FIELD_LABELS = { seller_name: '이름', booth_number: '부스 번호', contact_link: '인스타' };
+const FIELD_LABELS = { seller_name: '이름', booth_number: '부스 번호', contact_link: '인스타', contact_phone: '연락처' };
+const CONTACT_REQUIRED_MSG = '인스타그램 아이디나 연락처 중 하나는 입력해주세요';
 let currentConflicts = [];
 let checkTimer = null;
 let checkSeq = 0;
@@ -178,6 +237,7 @@ function sellerPayload() {
     seller_name: document.getElementById('seller-name').value.trim(),
     booth_number: document.getElementById('booth-number').value.trim(),
     contact_link: normalizeInstagramId(document.getElementById('contact-link').value),
+    contact_phone: document.getElementById('contact-phone').value.trim(),
   };
 }
 
@@ -188,6 +248,9 @@ function renderConflicts(conflicts) {
   currentConflicts = conflicts;
   Object.entries(SELLER_INPUTS).forEach(([field, inputId]) => {
     const conflict = conflicts.find(c => c.field === field);
+    if (field === 'contact_link' && !conflict && requiredErrors.contact) {
+      requiredErrors.contact_link = requiredErrors.contact; // 연락 수단 누락은 인스타 칸 아래에 표시
+    }
     const isError = (conflict && conflict.blocking) || (!conflict && !!requiredErrors[field]);
     const message = conflict ? conflict.message : requiredErrors[field];
     const msgEl = document.getElementById(`err-${field}`);
@@ -220,6 +283,10 @@ async function checkDuplicates() {
 Object.entries(SELLER_INPUTS).forEach(([field, id]) => {
   document.getElementById(id).addEventListener('input', () => {
     delete requiredErrors[field]; // 해당 칸을 고치기 시작하면 필수 에러는 지움
+    if (field === 'contact_link' || field === 'contact_phone') {
+      delete requiredErrors.contact;
+      delete requiredErrors.contact_link;
+    }
     clearTimeout(checkTimer);
     checkTimer = setTimeout(checkDuplicates, 300);
   });
@@ -236,6 +303,12 @@ document.getElementById('seller-form').addEventListener('submit', async (e) => {
     requiredErrors.booth_number = '부스 번호를 입력해주세요';
     renderConflicts(currentConflicts);
     document.getElementById('booth-number').focus();
+    return;
+  }
+  if (!payload.contact_link && !payload.contact_phone) {
+    requiredErrors.contact = CONTACT_REQUIRED_MSG;
+    renderConflicts(currentConflicts);
+    document.getElementById('contact-link').focus();
     return;
   }
   const res = await fetch('/api/admin/sellers', {
@@ -273,6 +346,9 @@ function sellerEditFormHtml(s) {
       <input type="text" id="e-booth-${t}" value="${escapeAttr(s.booth_number || '')}" placeholder="예: 7" oninput="scheduleEditCheck('${t}')" />
       <label>인스타그램 아이디</label>
       <input type="text" id="e-insta-${t}" value="${escapeAttr(s.contact_link || '')}" placeholder="아이디만 입력" oninput="scheduleEditCheck('${t}')" />
+      <label>연락처</label>
+      <input type="tel" id="e-phone-${t}" value="${escapeAttr(s.contact_phone || '')}" placeholder="예: 010-1234-5678" oninput="scheduleEditCheck('${t}')" />
+      <p class="field-hint" style="margin:-4px 0 8px;">인스타그램과 연락처 중 하나는 필수예요.</p>
       <div id="e-msg-${t}"></div>
       <div style="display:flex; gap:8px;">
         ${needsBooth ? '' : `<button type="button" class="btn-outline" style="flex:1;" onclick="toggleSellerEdit('${t}')">취소</button>`}
@@ -297,7 +373,7 @@ async function loadSellers() {
         <div id="qr-${s.token}" style="flex-shrink:0;"></div>
         <div style="flex:1; min-width:0;">
           <p style="margin:0; font-weight:600; font-size:14px;">${escapeHtml(s.seller_name)}${s.booth_number ? ' · ' + boothText(s.booth_number) : ''}${(s.duplicate_fields || []).length ? `<span class="dup-badge" title="다른 셀러와 겹치는 항목이 있어요">중복: ${s.duplicate_fields.map(f => FIELD_LABELS[f]).join(', ')}</span>` : ''}</p>
-          ${s.contact_link ? `<p style="margin:2px 0 0; font-size:12px; color:var(--muted);">@${escapeHtml(s.contact_link)}</p>` : ''}
+          ${s.contact_link || s.contact_phone ? `<p style="margin:2px 0 0; font-size:12px; color:var(--muted);">${[s.contact_link ? '@' + escapeHtml(s.contact_link) : '', s.contact_phone ? '📞 ' + escapeHtml(s.contact_phone) : ''].filter(Boolean).join(' · ')}</p>` : '<p style="margin:4px 0 0;"><span class="dup-badge" style="margin-left:0;">연락 수단 없음 · 정보 수정에서 입력해주세요</span></p>'}
           ${s.booth_number ? '' : '<p style="margin:4px 0 0;"><span class="dup-badge" style="margin-left:0;">부스 미배정 · 상품 등록 불가</span></p>'}
           <p style="margin:4px 0; font-size:12px; color:var(--muted); word-break:break-all;">${BASE_URL}/sell?token=${s.token}</p>
           <div style="display:flex; gap:6px; align-items:center;">
@@ -331,6 +407,7 @@ function editPayload(token) {
     seller_name: document.getElementById(`e-name-${token}`).value.trim(),
     booth_number: document.getElementById(`e-booth-${token}`).value.trim(),
     contact_link: normalizeInstagramId(document.getElementById(`e-insta-${token}`).value),
+    contact_phone: document.getElementById(`e-phone-${token}`).value.trim(),
   };
 }
 
@@ -368,6 +445,7 @@ async function saveSellerEdit(token) {
   const missing = [];
   if (!payload.seller_name) missing.push('셀러 이름을 입력해주세요');
   if (!payload.booth_number.replace(/번$/, '')) missing.push('부스 번호를 입력해주세요');
+  if (!payload.contact_link && !payload.contact_phone) missing.push(CONTACT_REQUIRED_MSG);
   if (missing.length) {
     renderEditMessages(token, missing, []);
     document.getElementById(`e-save-${token}`).disabled = false;

@@ -42,7 +42,13 @@
         <button type="button" class="btn-outline" style="width:auto; padding:10px 14px; white-space:nowrap; margin-top:0;" onclick="testInstagramLink('edit-contact-link')">테스트</button>
       </div>
 
-      <p style="font-size:11px; color:var(--muted); margin: -4px 0 12px;">부스 번호는 운영진만 변경할 수 있어요.</p>
+      <label>연락처</label>
+      <input type="tel" id="edit-contact-phone" placeholder="예: 010-1234-5678" inputmode="tel" />
+
+      <p style="font-size:11px; color:var(--muted); margin: -4px 0 12px; line-height:1.6;">
+        인스타그램 아이디나 연락처 중 하나는 꼭 입력해주세요. 구매자가 셀러에게 연락하는 수단이에요.<br>
+        둘 다 입력하면 구매자에게는 인스타그램이 먼저 보여요. 부스 번호는 운영진만 변경할 수 있어요.
+      </p>
 
       <div style="display:flex; gap:8px;">
         <button type="button" class="btn-outline" style="flex:1;" onclick="toggleEditForm(false)">취소</button>
@@ -198,6 +204,8 @@ function renderSellerBadge() {
       <button type="button" onclick="toggleEditForm(true)" style="width:auto; padding:4px 10px; font-size:11px; background:transparent; border:0.5px solid var(--border-strong); color:var(--ink); flex-shrink:0;">정보 수정</button>
     </div>
     <a href="/my?token=${encodeURIComponent(token)}" style="font-size:12px; color:var(--brand); text-decoration:none;">📦 내가 등록한 상품 관리하기 →</a>
+    ${currentSeller.contact_link || currentSeller.contact_phone ? '' : `
+      <p class="field-error" style="margin:8px 0 0;">⚠ 구매자가 연락할 수단이 없어요. <button type="button" class="link-btn" onclick="toggleEditForm(true)">정보 수정</button>에서 인스타그램이나 연락처를 입력해주세요.</p>`}
   `;
 }
 
@@ -206,15 +214,21 @@ function toggleEditForm(show) {
   if (show) {
     document.getElementById('edit-seller-name').value = currentSeller.seller_name;
     document.getElementById('edit-contact-link').value = currentSeller.contact_link || '';
+    document.getElementById('edit-contact-phone').value = currentSeller.contact_phone || '';
   }
 }
 
 async function saveSellerInfo() {
   const seller_name = document.getElementById('edit-seller-name').value.trim();
   const contact_link = normalizeInstagramId(document.getElementById('edit-contact-link').value);
+  const contact_phone = document.getElementById('edit-contact-phone').value.trim();
 
   if (!seller_name) {
     showToast('이름을 입력해주세요');
+    return;
+  }
+  if (!contact_link && !contact_phone) {
+    showToast('인스타그램 아이디나 연락처 중 하나는 입력해주세요');
     return;
   }
 
@@ -222,7 +236,7 @@ async function saveSellerInfo() {
     const res = await fetch(`/api/sellers/${encodeURIComponent(token)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ seller_name, contact_link })
+      body: JSON.stringify({ seller_name, contact_link, contact_phone })
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
