@@ -30,6 +30,11 @@
       <span class="tag selectable" id="my-activity-toggle" style="white-space:nowrap;">📌 내 입찰·구매·문의<span class="reply-dot" id="reply-dot" hidden></span></span>
     </div>
 
+    <p class="storage-note" id="storage-note" hidden>
+      이 목록은 <b>지금 이 브라우저</b>에만 저장돼요.<br>
+      방문 기록을 지우거나 다른 앱·브라우저로 열면 안 보여요.
+    </p>
+
     <div class="item-list" id="item-list">
       <div class="empty-state">불러오는 중...</div>
     </div>
@@ -273,6 +278,8 @@ let currentItems = [];
 
 async function loadItems() {
   const listEl = document.getElementById('item-list');
+  // 브라우저에 저장된 목록을 볼 때만 저장 위치를 안내한다
+  document.getElementById('storage-note').hidden = !(likedOnly || myActivity);
   listEl.innerHTML = '<div class="empty-state">불러오는 중...</div>';
 
   let url;
@@ -439,6 +446,11 @@ async function toggleLike(itemId, btn) {
       }
     }
     localStorage.setItem('liked_items', JSON.stringify([...likedItems]));
+    // 처음 찜할 때 한 번만: 찜 목록이 이 브라우저에만 저장된다는 안내
+    if (likedItems.size > 0 && !localStorage.getItem('storage_notice_seen')) {
+      localStorage.setItem('storage_notice_seen', '1');
+      showToast('찜 목록은 이 브라우저에만 저장돼요', 3000);
+    }
   } catch (err) {
     showToast('찜하기 실패');
   }
@@ -949,11 +961,13 @@ function escapeAttr(str) {
   return escapeHtml(str).replace(/"/g, '&quot;');
 }
 
-function showToast(msg) {
+let toastTimer = null;
+function showToast(msg, duration = 2000) {
   const toast = document.getElementById('toast');
   toast.textContent = msg;
   toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), 2000);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), duration);
 }
 
 if (likedOnly) {
