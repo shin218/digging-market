@@ -85,7 +85,7 @@ function showcaseCardHtml(item, clone) {
   const stamp = SHOWCASE_STAMP[item.status];
   return `
     <a class="showcase-card${stamp ? ' is-closed' : ''}" href="/feed?item=${encodeURIComponent(item.id)}"${clone ? ' aria-hidden="true" tabindex="-1"' : ''}>
-      <span class="showcase-photo"><img src="${escapeAttr(item.image_path)}" alt="${clone ? '' : escapeAttr(item.title)}" loading="lazy" />${stamp ? `<span class="showcase-stamp">${stamp}</span>` : ''}</span>
+      <span class="showcase-photo"><img src="${escapeAttr(item.image_path)}" alt="${clone ? '' : escapeAttr(item.title)}" loading="lazy" />${stamp ? `<span class="showcase-stamp">${stamp}</span>` : ''}${item.likes > 0 ? `<span class="showcase-likes" aria-label="찜 ${item.likes}개">♥ ${item.likes}</span>` : ''}</span>
       <span class="showcase-title">${item.sale_type === 'auction' ? '<em>경매</em>' : ''}${escapeAttr(item.title)}</span>
       <span class="showcase-price">${price}원</span>
     </a>`;

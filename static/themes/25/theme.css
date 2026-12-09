@@ -840,3 +840,13 @@ select,
   border-bottom: 1px solid currentColor;
   padding: 2px 2px 3px;
 }
+
+.showcase-likes {
+  background: rgba(43, 37, 34, 0.7);
+  color: #f0c3bc;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 12px;
+  font-variant-numeric: lining-nums;
+  border-radius: 2px;
+}

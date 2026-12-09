@@ -1613,3 +1613,31 @@ body.ai-busy { overflow: hidden; }
   text-decoration: none;
 }
 .liked-link .liked-heart { margin-right: 2px; }
+
+/* 진열대: 찜 수 배지 (1개 이상일 때만) */
+.showcase-likes {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* 둘러보기: 찜·내 활동 목록이 브라우저에만 저장된다는 안내 */
+.storage-note {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 8px);
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.storage-note b { color: var(--ink); font-weight: 700; }
+.toast { max-width: calc(100% - 48px); width: max-content; text-align: center; word-break: keep-all; line-height: 1.5; }

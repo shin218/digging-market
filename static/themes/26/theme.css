@@ -823,3 +823,12 @@ select,
   font-weight: 400;
   font-size: 16px;
 }
+
+.showcase-likes {
+  background: #fff;
+  border: 2px solid var(--ink);
+  font-family: var(--round);
+  font-weight: 400;
+  font-size: 12px;
+  box-shadow: 2px 2px 0 var(--ink);
+}
