@@ -65,10 +65,7 @@
       셀러라면 부스에 배부된 전용 QR코드로 접속해주세요
     </p>
 
-    <p class="section-title">카테고리별로 보기</p>
-    <div class="category-grid" id="category-grid">
-      <div class="empty-state" style="grid-column: 1 / -1; padding: 12px;">불러오는 중...</div>
-    </div>
+    <a class="liked-link" href="/feed?liked=1"><span class="liked-heart">♥</span> 찜한 것 보기 →</a>
   </div>
   <!-- FOOTER --><!-- /FOOTER -->
 </div>
@@ -79,11 +76,16 @@ function escapeAttr(v) {
   return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
+const SHOWCASE_STAMP = { reserved: '예약중', sold_out: '판매완료' };
+const SHOWCASE_LIMIT = 10;       // 진열대에 올릴 최대 개수
+const SHOWCASE_LIKE_WEIGHT = 3; // 찜 1개 = 조회 3회로 계산
+
 function showcaseCardHtml(item, clone) {
   const price = Number(item.sale_type === 'auction' ? (item.current_price || item.price) : item.price).toLocaleString();
+  const stamp = SHOWCASE_STAMP[item.status];
   return `
-    <a class="showcase-card" href="/feed?item=${encodeURIComponent(item.id)}"${clone ? ' aria-hidden="true" tabindex="-1"' : ''}>
-      <span class="showcase-photo"><img src="${escapeAttr(item.image_path)}" alt="${clone ? '' : escapeAttr(item.title)}" loading="lazy" /></span>
+    <a class="showcase-card${stamp ? ' is-closed' : ''}" href="/feed?item=${encodeURIComponent(item.id)}"${clone ? ' aria-hidden="true" tabindex="-1"' : ''}>
+      <span class="showcase-photo"><img src="${escapeAttr(item.image_path)}" alt="${clone ? '' : escapeAttr(item.title)}" loading="lazy" />${stamp ? `<span class="showcase-stamp">${stamp}</span>` : ''}</span>
       <span class="showcase-title">${item.sale_type === 'auction' ? '<em>경매</em>' : ''}${escapeAttr(item.title)}</span>
       <span class="showcase-price">${price}원</span>
     </a>`;
@@ -93,13 +95,28 @@ async function loadShowcase() {
   const section = document.getElementById('showcase');
   const track = document.getElementById('showcase-track');
   try {
-    const res = await fetch('/api/items?status=available');
-    let items = await res.json();
-    if (items.length < 3) return; // 행사 전이라 상품이 거의 없으면 진열대를 띄우지 않는다
-    items = items.sort(() => Math.random() - 0.5).slice(0, 12);
-    // 같은 목록을 두 번 이어 붙여서 끊김 없이 돌게 한다 (두 번째 묶음은 화면낭독기에서 숨김)
-    track.innerHTML = items.map(i => showcaseCardHtml(i, false)).join('') + items.map(i => showcaseCardHtml(i, true)).join('');
-    track.style.setProperty('--showcase-duration', `${items.length * 4.5}s`);
+    // 인기순 상위 SHOWCASE_LIMIT개만 진열한다. 찜이 조회보다 강한 신호라 가중치를 더 준다.
+    // 판매중을 먼저 채우고, 자리가 남으면 예약중·판매완료(도장)로 채운다.
+    // 점수가 같으면 API 순서(최신 등록순)를 유지한다 — 행사 초반 모두 0점일 때는 최신순이 된다.
+    const res = await fetch('/api/items?status=available,reserved,sold_out');
+    const all = await res.json();
+    if (!all.length) return;
+    const score = i => (i.likes || 0) * SHOWCASE_LIKE_WEIGHT + (i.views || 0);
+    const byPopularity = list => list.slice().sort((a, b) => score(b) - score(a));
+    const items = [
+      ...byPopularity(all.filter(i => i.status === 'available')),
+      ...byPopularity(all.filter(i => i.status !== 'available')),
+    ].slice(0, SHOWCASE_LIMIT);
+
+    if (items.length < 4) {
+      // 몇 개 안 되면 같은 물건이 반복돼 보이니 흘리지 않고 나란히 놓는다
+      track.classList.add('is-static');
+      track.innerHTML = items.map(i => showcaseCardHtml(i, false)).join('');
+    } else {
+      // 같은 목록을 두 번 이어 붙여서 끊김 없이 돌게 한다 (두 번째 묶음은 화면낭독기에서 숨김)
+      track.innerHTML = items.map(i => showcaseCardHtml(i, false)).join('') + items.map(i => showcaseCardHtml(i, true)).join('');
+      track.style.setProperty('--showcase-duration', `${items.length * 4.5}s`);
+    }
     section.hidden = false;
     // 손가락으로 누르고 있는 동안 멈춤 (마우스는 :hover로 멈춤)
     track.addEventListener('touchstart', () => track.classList.add('paused'), { passive: true });
@@ -121,41 +138,8 @@ async function loadEventInfo() {
   }
 }
 
-async function loadCategoryGrid() {
-  const grid = document.getElementById('category-grid');
-  try {
-    const res = await fetch('/api/categories');
-    const categories = await res.json();
-
-    const likedCell = `
-      <div class="category-cell category-cell-liked" onclick="location.href='/feed?liked=1'">
-        <span class="liked-heart">♥</span><span>찜한 것만</span>
-      </div>
-    `;
-
-    if (categories.length === 0) {
-      grid.innerHTML = likedCell;
-      return;
-    }
-    grid.innerHTML = categories.map(c => `
-      <div class="category-cell" onclick="location.href='/feed?category=${encodeURIComponent(c.name)}'">
-        <div>${c.icon}</div><span>${escapeHtml(c.name)}</span>
-      </div>
-    `).join('') + likedCell;
-  } catch (err) {
-    grid.innerHTML = '<div class="empty-state" style="grid-column: 1 / -1;">불러오지 못했어요.</div>';
-  }
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str || '';
-  return div.innerHTML;
-}
-
 loadEventInfo();
 loadShowcase();
-loadCategoryGrid();
 </script>
 </body>
 </html>

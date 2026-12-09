@@ -824,3 +824,19 @@ select,
   font-variant-numeric: lining-nums;
   font-feature-settings: "lnum" 1;
 }
+
+.showcase-stamp {
+  font-family: var(--serif-ko);
+  font-weight: 700;
+  color: #f0c3bc;
+  border-color: #f0c3bc;
+  background: rgba(43, 37, 34, 0.55);
+}
+
+.liked-link {
+  font-family: var(--serif-ko);
+  font-weight: 400;
+  color: #a5463b;
+  border-bottom: 1px solid currentColor;
+  padding: 2px 2px 3px;
+}
