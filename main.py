@@ -1818,6 +1818,11 @@ def render_page(filename: str, status_code: int = 200) -> HTMLResponse:
     page = page.replace("<body>", f'<body data-market="{market_id}">', 1)
 
     theme_dir = THEMES_DIR / market_id
+    if (theme_dir / "icons" / "favicon.png").exists():  # 마켓별 파비콘·홈 화면 아이콘
+        icons = f"/static/themes/{market_id}/icons"
+        page = page.replace('href="/static/favicon.png"', f'href="{icons}/favicon.png"')
+        page = page.replace('href="/static/favicon.ico"', f'href="{icons}/favicon.ico"')
+        page = page.replace('href="/static/icons/apple-touch-icon.png"', f'href="{icons}/apple-touch-icon.png"')
     if (theme_dir / "theme.css").exists():
         page = page.replace(
             '<link rel="stylesheet" href="/static/style.css" />',
@@ -1840,6 +1845,10 @@ def render_page(filename: str, status_code: int = 200) -> HTMLResponse:
 def serve_manifest():
     market = current_market()
     manifest = json.loads((BASE_DIR / "static" / "manifest.json").read_text(encoding="utf-8"))
+    market_id = current_market_id()
+    if (THEMES_DIR / market_id / "icons" / "icon-192.png").exists():
+        for icon in manifest.get("icons", []):
+            icon["src"] = icon["src"].replace("/static/icons/", f"/static/themes/{market_id}/icons/")
     manifest.update({
         "name": market["name"],
         "short_name": market["short_name"],
