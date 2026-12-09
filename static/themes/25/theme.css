@@ -790,3 +790,37 @@ select,
 .inquiry-divider::before, .inquiry-divider::after { border-top-color: var(--ink); opacity: 0.35; }
 .inquiry-fold { font-family: var(--serif-ko); }
 
+
+/* 진열대: 필름 스트립처럼 (위아래 구멍 + 프레임 사이 검은 띠) */
+.showcase-head .section-title { font-family: var(--serif-ko); }
+.showcase-more { font-family: var(--serif); font-style: italic; font-size: 15px; }
+
+.showcase-window {
+  background:
+    radial-gradient(circle at 50% 50%, #efe7dc 3px, transparent 3.5px) 0 4px / 16px 12px repeat-x,
+    radial-gradient(circle at 50% 50%, #efe7dc 3px, transparent 3.5px) 0 calc(100% - 4px) / 16px 12px repeat-x,
+    #2b2522;
+  padding: 18px 0 16px;
+}
+
+.showcase-track { padding: 0 20px; gap: 6px; }
+
+.showcase-card {
+  --showcase-card: 120px;
+  box-sizing: border-box;
+  padding: 6px 6px 8px;
+  background: #3a322e;
+  color: #efe7dc;
+}
+
+.showcase-photo { border-radius: 0; }
+.showcase-photo img { filter: sepia(0.25) saturate(0.85); }
+.showcase-title { font-family: var(--serif-ko); font-size: 11px; color: #e8ddd0; }
+.showcase-title em { color: #e9a79d; }
+.showcase-price {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 15px;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: "lnum" 1;
+}

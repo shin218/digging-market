@@ -45,6 +45,17 @@
       </div>
     </div>
 
+    <!-- 지금 나와 있는 상품이 옆으로 천천히 흘러가는 진열대. 상품이 3개 미만이면 숨긴다 -->
+    <section class="showcase" id="showcase" hidden aria-label="지금 나와 있는 물건">
+      <div class="showcase-head">
+        <p class="section-title">지금 나와 있는 물건</p>
+        <a href="/feed" class="showcase-more">전체 보기 →</a>
+      </div>
+      <div class="showcase-window">
+        <div class="showcase-track" id="showcase-track"></div>
+      </div>
+    </section>
+
     <div class="btn-block">
       <a href="/feed" style="text-decoration:none; display:block;">
         <button class="btn-primary">🔍 상품 구경하기</button>
@@ -63,6 +74,41 @@
 </div>
 
 <script>
+// ---------------- 상품 진열대 (가로로 흘러가는 슬라이드) ----------------
+function escapeAttr(v) {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+function showcaseCardHtml(item, clone) {
+  const price = Number(item.sale_type === 'auction' ? (item.current_price || item.price) : item.price).toLocaleString();
+  return `
+    <a class="showcase-card" href="/feed?item=${encodeURIComponent(item.id)}"${clone ? ' aria-hidden="true" tabindex="-1"' : ''}>
+      <span class="showcase-photo"><img src="${escapeAttr(item.image_path)}" alt="${clone ? '' : escapeAttr(item.title)}" loading="lazy" /></span>
+      <span class="showcase-title">${item.sale_type === 'auction' ? '<em>경매</em>' : ''}${escapeAttr(item.title)}</span>
+      <span class="showcase-price">${price}원</span>
+    </a>`;
+}
+
+async function loadShowcase() {
+  const section = document.getElementById('showcase');
+  const track = document.getElementById('showcase-track');
+  try {
+    const res = await fetch('/api/items?status=available');
+    let items = await res.json();
+    if (items.length < 3) return; // 행사 전이라 상품이 거의 없으면 진열대를 띄우지 않는다
+    items = items.sort(() => Math.random() - 0.5).slice(0, 12);
+    // 같은 목록을 두 번 이어 붙여서 끊김 없이 돌게 한다 (두 번째 묶음은 화면낭독기에서 숨김)
+    track.innerHTML = items.map(i => showcaseCardHtml(i, false)).join('') + items.map(i => showcaseCardHtml(i, true)).join('');
+    track.style.setProperty('--showcase-duration', `${items.length * 4.5}s`);
+    section.hidden = false;
+    // 손가락으로 누르고 있는 동안 멈춤 (마우스는 :hover로 멈춤)
+    track.addEventListener('touchstart', () => track.classList.add('paused'), { passive: true });
+    track.addEventListener('touchend', () => track.classList.remove('paused'));
+  } catch (err) {
+    // 진열대는 부가 요소라 실패하면 조용히 숨긴 채로 둔다
+  }
+}
+
 async function loadEventInfo() {
   try {
     const res = await fetch('/api/event');
@@ -108,6 +154,7 @@ function escapeHtml(str) {
 }
 
 loadEventInfo();
+loadShowcase();
 loadCategoryGrid();
 </script>
 </body>

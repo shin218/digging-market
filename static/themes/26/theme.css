@@ -778,3 +778,33 @@ select,
   color: var(--ink);
 }
 
+
+/* 진열대: 스티커가 컨베이어 벨트 위에서 지나가는 느낌 */
+.showcase-head .section-title { font-family: var(--round); }
+.showcase-more { font-family: var(--round); color: var(--brand); font-size: 13px; }
+
+.showcase-window {
+  border-top: 2px dashed rgba(26, 26, 26, 0.3);
+  border-bottom: 2px dashed rgba(26, 26, 26, 0.3);
+  padding: 12px 0 8px;
+}
+
+.showcase-track { gap: 14px; padding-bottom: 12px; }
+
+.showcase-card {
+  --showcase-card: 128px;
+  box-sizing: border-box;
+  padding: 7px 7px 9px;
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+}
+
+.showcase-card:nth-child(odd) { transform: rotate(-2deg); }
+.showcase-card:nth-child(even) { transform: rotate(2deg) translateY(4px); }
+
+.showcase-photo { border-radius: 10px; border: var(--line); }
+.showcase-title { font-family: var(--round); font-size: 13px; }
+.showcase-title em { color: #fff; background: var(--ink); padding: 0 5px; border-radius: 999px; }
+.showcase-price { font-family: var(--round); font-weight: 400; color: var(--brand); font-size: 15px; }

@@ -66,6 +66,8 @@ if (params.get('category')) {
 if (params.get('liked') === '1') {
   likedOnly = true;
 }
+// 메인 진열대에서 상품을 누르고 들어오면 그 상품 상세를 바로 연다
+let pendingOpenItem = params.get('item');
 
 // ---------------------------------------------------------------------------
 // 구매자 식별 — 로그인 없이, 이 브라우저에서 만든 익명 토큰 + 닉네임 + 연락처
@@ -297,6 +299,11 @@ async function loadItems() {
         likedItems.has(item.id) || (currentCategory !== '전체' && item.category === currentCategory));
     }
     currentItems = items;
+    if (pendingOpenItem) {
+      const target = pendingOpenItem;
+      pendingOpenItem = null;
+      setTimeout(() => openDetail(target), 0);
+    }
 
     if (items.length === 0) {
       if (myActivity) {
