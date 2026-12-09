@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>12.25 · 12.26 플리마켓</title>
-<meta name="description" content="12/25 크리스마스 마켓, 12/26 산타 퇴근 후 플리마켓" />
+<title>12.25 Macha Fleamarket · 12.26 산타 퇴근 후, 플리마켓</title>
+<meta name="description" content="12/25 Macha Fleamarket, 12/26 산타 퇴근 후, 플리마켓" />
 <meta name="theme-color" content="#161616" />
 <link rel="stylesheet" href="fonts/cormorant-garamond.css" />
 <link rel="stylesheet" href="fonts/gowun-batang.css" />
@@ -129,7 +129,7 @@
     margin: 0 0 14px;
   }
 
-  .m25 .prints { position: relative; height: 230px; }
+  .m25 .prints { position: relative; height: 250px; }
 
   .m25 .print {
     position: absolute;
@@ -147,35 +147,39 @@
     filter: sepia(0.28) saturate(0.78) contrast(0.92) brightness(1.04);
   }
 
-  .m25 .print-a { width: 58%; height: 210px; left: 4%; top: 16px; transform: rotate(-3deg); z-index: 1; }
-  .m25 .print-b { width: 46%; height: 150px; right: 2%; top: 0; transform: rotate(4deg); }
+  .m25 .print-a { width: 88%; height: 190px; left: 0; top: 50px; transform: rotate(-2deg); z-index: 1; }
+  .m25 .print-b { width: 36%; height: 140px; right: 2%; top: 0; transform: rotate(5deg); }
 
   .m25 .word {
     font-family: "Cormorant Garamond", serif;
-    font-style: italic;
     font-weight: 500;
-    font-size: clamp(52px, 14vw, 68px);
-    line-height: 0.95;
-    letter-spacing: -1px;
-    margin: 6px 0 0;
+    font-size: clamp(46px, 12vw, 60px);
+    line-height: 0.98;
+    margin: 8px 0 0;
   }
 
   .m25 .date {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
     font-family: "Cormorant Garamond", serif;
-    font-size: 36px;
-    line-height: 1;
-    margin: 0;
-    text-align: right;
+    margin: 12px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid #ddd2c3;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
   }
 
-  .m25 .date em { font-style: italic; color: #a8453c; font-size: 46px; }
+  .m25 .date .d { font-size: 34px; line-height: 1; }
+  .m25 .date em { font-style: italic; color: #a8453c; font-size: 44px; }
+  .m25 .date .t { font-size: 20px; font-style: italic; }
 
-  .m25 .name {
-    font-size: 15px;
-    letter-spacing: 6px;
-    margin: 12px 0 18px;
-    padding-top: 12px;
-    border-top: 1px solid #ddd2c3;
+  .m25 .lineup {
+    font-family: "Cormorant Garamond", serif;
+    font-style: italic;
+    font-size: 17px;
+    color: #8a7f75;
+    margin: 4px 0 18px;
   }
 
   .m25 .enter {
@@ -249,9 +253,15 @@
   .m26 img {
     display: block;
     width: 100%;
-    max-width: 420px;
+    max-width: 440px;
+    flex: 1 1 auto;
+    min-height: 0;
+    object-fit: contain;
     margin: 10px auto 0;
   }
+
+  .m26 .when { margin-top: auto; }
+  .m26 .enter { margin-top: 0; }
 
   .m26 .when {
     width: calc(100% + 36px);
@@ -284,21 +294,20 @@
     <p>들어갈 마켓을 골라주세요</p>
   </header>
 
-  <!-- 배포 후 각 서비스 주소로 바꿔주세요 -->
   <div class="markets">
-    <a class="market m25" href="https://MARKET-25.onrender.com/">
+    <a class="market m25" href="https://christmas-market.onrender.com/">
       <p class="top"><span>christmas</span><span>vol. 12/25</span></p>
       <div class="prints" aria-hidden="true">
         <figure class="print print-b"><img src="img/25-print-2.jpg" alt="" /></figure>
         <figure class="print print-a"><img src="img/25-print-1.jpg" alt="" /></figure>
       </div>
-      <p class="word" lang="en">fleamarket</p>
-      <p class="date" aria-label="12월 25일">12/<em>25</em></p>
-      <p class="name">크리스마스 마켓</p>
+      <p class="word" lang="en">Macha<br />Fleamarket</p>
+      <p class="date" aria-label="12월 25일 13시부터 18시"><span class="d">12/<em>25</em></span><span class="t">13:00 – 18:00</span></p>
+      <p class="lineup" lang="en">fleamarket · dj · exhibition</p>
       <span class="enter">12/25 마켓 들어가기 →</span>
     </a>
 
-    <a class="market m26" href="https://MARKET-26.onrender.com/">
+    <a class="market m26" href="https://santa-market.onrender.com/">
       <span class="garland" aria-hidden="true"></span>
       <p class="kicker">산타는 퇴근하셨답니다.</p>
       <h2 class="title">산타 퇴근 후,<br />플리마켓</h2>
