@@ -46,7 +46,7 @@ def test_unknown_market_falls_back(monkeypatch):
 def test_denied_page_is_themed_and_403(monkeypatch):
     monkeypatch.setenv("MARKET", "25")
     res = client.get("/sell?token=nope")
-    assert res.status_code == 403 and "크리스마스 마켓" in res.text
+    assert res.status_code == 403 and "Macha Fleamarket" in res.text
 
 
 def test_config_reports_market(monkeypatch):
