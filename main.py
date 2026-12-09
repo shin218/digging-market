@@ -9,6 +9,7 @@ import sqlite3
 import uuid
 import base64
 import json
+import hashlib
 import html
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -1756,6 +1757,19 @@ def admin_delete_all_inquiries():
 THEMES_DIR = BASE_DIR / "static" / "themes"
 
 
+def _asset_version() -> str:
+    """정적 파일 내용으로 만든 짧은 버전. 배포로 CSS/JS가 바뀌면 주소가 바뀌어 브라우저가 예전 파일을 쓰지 않는다"""
+    digest = hashlib.sha1()
+    for path in sorted((BASE_DIR / "static").rglob("*")):
+        if path.suffix in (".css", ".js", ".html") and path.is_file():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:10]
+
+
+ASSET_VERSION = _asset_version()
+ASSET_LINK = re.compile(r'((?:href|src)="/static/[^"?]+\.(?:css|js))"')
+
+
 def render_page(filename: str, status_code: int = 200) -> HTMLResponse:
     """정적 HTML에 현재 마켓의 이름·색·테마를 입혀서 내려준다."""
     market_id = current_market_id()
@@ -1776,6 +1790,7 @@ def render_page(filename: str, status_code: int = 200) -> HTMLResponse:
             f'<link rel="stylesheet" href="/static/themes/{market_id}/theme.css" />',
             1,
         )
+    page = ASSET_LINK.sub(rf'\1?v={ASSET_VERSION}"', page)  # 캐시 무효화용 버전
     for slot in ("HERO", "FOOTER"):
         partial = theme_dir / f"{slot.lower()}.html"
         start, end = f"<!-- {slot} -->", f"<!-- /{slot} -->"
