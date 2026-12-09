@@ -60,3 +60,14 @@ def test_static_assets_have_version_for_cache_busting(monkeypatch):
     assert f'/static/style.css?v={main.ASSET_VERSION}"' in page
     assert f'/static/themes/25/theme.css?v={main.ASSET_VERSION}"' in page
     assert f'/static/seller-tabs.js?v={main.ASSET_VERSION}"' in page
+
+
+def test_each_market_has_its_own_favicon_and_app_icons(monkeypatch):
+    monkeypatch.setenv("MARKET", "26")
+    page = client.get("/").text
+    assert 'href="/static/themes/26/icons/favicon.png"' in page
+    assert 'href="/static/themes/26/icons/apple-touch-icon.png"' in page
+    assert all("/static/themes/26/icons/" in i["src"] for i in client.get("/manifest.webmanifest").json()["icons"])
+    assert client.get("/static/themes/26/icons/favicon.ico").status_code == 200
+    monkeypatch.delenv("MARKET")
+    assert 'href="/static/favicon.png"' in client.get("/").text  # 기본(디깅마켓)은 기존 아이콘
