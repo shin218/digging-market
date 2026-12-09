@@ -662,3 +662,22 @@ select,
 
 /* 필터 칩 이모지도 빛바랜 톤으로 */
 .filter-row .tag { filter: sepia(0.25) saturate(0.75); }
+
+/* 상품 등록 화면 상단 셀러 박스 (인라인 스타일이라 !important로 덮음) */
+#seller-badge,
+#edit-seller-form {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  padding-left: 2px !important;
+  padding-right: 2px !important;
+  border-radius: 0 !important;
+  font-family: var(--serif-ko);
+}
+
+#category-select {
+  border: 1px solid var(--border) !important;
+  border-radius: 2px !important;
+  background: rgba(255, 252, 246, 0.85) !important;
+  font-family: var(--serif-ko);
+}
