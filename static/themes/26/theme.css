@@ -178,57 +178,491 @@ body {
   color: var(--ink);
 }
 
-/* ---------- 공통 화면 ---------- */
+/* =====================================================================
+   안쪽 화면 공통 — 굵은 검정 선 + 살짝 어긋난 검정 그림자(스티커 느낌)
+   ===================================================================== */
+:root {
+  --line: 1.5px solid var(--ink);
+  --pop: 3px 3px 0 var(--ink);
+  --pop-sm: 2px 2px 0 var(--ink);
+}
+
+.content { padding: 18px 20px 28px; }
+
+.top-nav {
+  margin: 0 20px;
+  padding: 18px 0 12px;
+  border-bottom: 2px dashed rgba(26, 26, 26, 0.25);
+}
+
+/* 오른쪽에 포스터의 검은 날짜 띠를 작게 */
+.top-nav::after {
+  content: "12.26 SAT";
+  margin-left: auto;
+  font-family: "Lilita One", sans-serif;
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: #fff;
+  background: var(--ink);
+  padding: 4px 10px 3px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 .page-title {
   font-family: var(--round);
   font-weight: 400;
-  font-size: 21px;
+  font-size: 22px;
   color: var(--brand);
 }
 
 .section-title {
   font-family: var(--round);
-  font-size: 15px;
+  font-size: 16px;
   color: var(--ink);
 }
 
+label {
+  font-family: var(--round);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.empty-state {
+  font-family: var(--hand);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+/* 버튼 */
 .btn-primary {
   font-family: var(--round);
   font-size: 17px;
   background: var(--brand);
   color: #fff;
+  border: var(--line);
   border-radius: 999px;
-  box-shadow: 0 4px 0 var(--brand-dark);
+  box-shadow: var(--pop);
 }
 
 .btn-primary:active {
-  transform: translateY(3px);
-  box-shadow: 0 1px 0 var(--brand-dark);
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
 }
 
-.info-card,
-.category-cell,
-.item-card,
-.stat-card {
-  border-width: 1.5px;
+.btn-outline {
+  font-family: var(--round);
+  background: #fff;
+  color: var(--ink);
+  border: var(--line);
+  border-radius: 999px;
+  box-shadow: var(--pop-sm);
 }
 
-.category-cell,
-.item-card {
-  border: 1.5px solid var(--ink);
+/* 입력칸 */
+input[type="text"],
+input[type="number"],
+input[type="tel"],
+textarea,
+select,
+.select-field {
+  background: #fff;
+  border: var(--line);
+  border-radius: 12px;
 }
 
-.tag.selectable {
-  border: 1.5px solid var(--ink);
+.toast {
+  font-family: var(--round);
+  background: var(--ink);
+  color: #fff;
+  border-radius: 999px;
+  box-shadow: 3px 3px 0 var(--brand);
+}
+
+/* 랜딩 카테고리 */
+.category-cell {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+}
+
+.category-cell span {
+  font-family: var(--round);
+  font-size: 13px;
   color: var(--ink);
 }
 
-.tag.selectable.active {
+.category-cell-liked { background: #ffe9e7; }
+.category-cell-liked span { color: var(--brand); }
+
+/* 배지 */
+.auction-badge {
+  font-family: var(--round);
+  font-weight: 400;
+  background: var(--ink);
+  color: #fff;
+  border-radius: 999px;
+  padding: 0 8px;
+}
+
+.sold-badge {
+  font-family: var(--round);
+  border-radius: 999px;
+}
+
+/* =====================================================================
+   둘러보기: 스티커 칩 + 스티커 카드 2열
+   ===================================================================== */
+.filter-row {
+  gap: 8px;
+  padding-top: 4px;
+  padding-bottom: 8px;
+  margin-bottom: 14px;
+}
+
+.filter-row .tag,
+.filter-row .tag.selectable {
+  font-family: var(--round);
+  font-size: 14px;
+  padding: 7px 14px 6px;
+  background: #fff;
+  color: var(--ink);
+  border: var(--line);
+  border-radius: 999px;
+  box-shadow: var(--pop-sm);
+}
+
+.filter-row .tag.selectable.active {
   background: var(--brand);
-  border-color: var(--brand);
+  border-color: var(--ink);
   color: #fff;
 }
 
-.item-info .price {
+.filter-row .tag.selectable:not(.active):hover {
+  border-color: var(--ink);
   color: var(--brand);
+}
+
+.item-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 14px;
+}
+
+.item-list > .empty-state { grid-column: 1 / -1; }
+
+.item-card {
+  position: relative;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 8px 8px 12px;
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.item-card:nth-child(4n + 1) { transform: rotate(-1.2deg); }
+.item-card:nth-child(4n + 2) { transform: rotate(1deg); }
+.item-card:nth-child(4n + 3) { transform: rotate(0.8deg); }
+.item-card:nth-child(4n) { transform: rotate(-0.8deg); }
+
+.item-card:hover {
+  transform: rotate(0deg) translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--ink);
+  border-color: var(--ink);
+}
+
+.item-card:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.item-card .item-thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  border: var(--line);
+}
+
+.item-info { padding: 9px 2px 0; }
+
+.item-info .title {
+  font-family: var(--round);
+  font-weight: 400;
+  font-size: 14px;
+  gap: 5px;
+}
+
+.item-info .price {
+  font-family: var(--round);
+  font-weight: 400;
+  font-size: 18px;
+  color: var(--brand);
+  margin-top: 2px;
+}
+
+.item-info .price .price-label { font-family: var(--round); }
+
+.item-info .meta { font-size: 11px; }
+
+.item-card .like-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  font-size: 17px;
+  color: var(--ink);
+  background: #fff;
+  border: var(--line);
+  box-shadow: var(--pop-sm);
+}
+
+.item-card .like-btn.liked {
+  color: #fff;
+  background: var(--brand);
+}
+
+.item-card.is-closed { box-shadow: var(--pop-sm); }
+
+/* =====================================================================
+   상품 상세 시트
+   ===================================================================== */
+.modal-backdrop { background: rgba(26, 26, 26, 0.5); }
+
+.modal-sheet {
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  border-bottom: none;
+  border-radius: 22px 22px 0 0;
+}
+
+@media (min-width: 600px) {
+  .modal-sheet {
+    border-bottom: 2px solid var(--ink);
+    border-radius: 22px;
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+}
+
+.modal-handle { background: var(--ink); opacity: 0.3; }
+
+.modal-close {
+  background: #fff;
+  border: var(--line);
+  box-shadow: var(--pop-sm);
+}
+
+.detail-media { padding: 2px 4px 6px; }
+
+.detail-image {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+  margin-bottom: 18px;
+}
+
+.detail-title h3 {
+  font-family: var(--round);
+  font-weight: 400;
+  font-size: 23px;
+}
+
+.detail-seller {
+  font-family: var(--hand);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.detail-desc { line-height: 1.7; }
+
+/* 가격은 가격표처럼 */
+.price-panel {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.price-panel .big {
+  font-family: var(--round);
+  font-weight: 400;
+  font-size: 32px;
+  color: var(--brand);
+}
+
+.buyer-box {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+}
+
+.quick-raise button {
+  font-family: var(--round);
+  font-size: 14px;
+  background: #fff;
+  border: var(--line);
+  border-radius: 999px;
+  box-shadow: var(--pop-sm);
+}
+
+.quick-raise button:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.bid-history li { border-bottom: 1.5px dashed rgba(26, 26, 26, 0.2); }
+.bid-history li.mine { color: var(--brand); }
+
+.result-box {
+  background: #e4efe2;
+  color: #2f5d3a;
+  border: 1.5px solid #2f5d3a;
+  border-radius: 14px;
+  font-family: var(--round);
+}
+
+.closed-notice {
+  background: #fff;
+  border: 1.5px dashed var(--ink);
+  border-radius: 14px;
+  color: var(--ink);
+}
+
+.stamp {
+  font-family: var(--round);
+  font-weight: 400;
+  background: rgba(255, 251, 241, 0.7);
+  border-radius: 999px;
+  padding: 12px 26px 10px;
+}
+
+.stamp::before { border-radius: 999px; }
+
+.link-btn { font-family: var(--round); color: var(--brand); }
+
+/* =====================================================================
+   셀러: 상품 등록 · 내 상품 관리
+   ===================================================================== */
+.seller-card {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+  margin-bottom: 18px;
+}
+
+.upload-box {
+  background: #fff;
+  border: 2px dashed var(--ink);
+  border-radius: 20px;
+  margin-bottom: 18px;
+}
+
+.upload-box .placeholder {
+  font-family: var(--round);
+  color: var(--ink);
+}
+
+.upload-box .placeholder::after {
+  content: "산타가 흘리고 간 물건, 찰칵!";
+  display: block;
+  margin-top: 4px;
+  font-family: var(--hand);
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--brand);
+}
+
+.ai-badge {
+  background: #ffe9e7;
+  color: var(--brand-dark);
+  border: 1.5px solid var(--brand);
+  border-radius: 12px;
+}
+
+.segmented {
+  background: #fff;
+  border: var(--line);
+  border-radius: 999px;
+  padding: 4px;
+}
+
+.segmented button {
+  font-family: var(--round);
+  font-size: 14px;
+  border-radius: 999px;
+}
+
+.segmented button.active {
+  background: var(--brand);
+  color: #fff;
+  font-weight: 400;
+}
+
+/* my.html 안쪽 <style>보다 우선하도록 .app을 붙임 */
+.app .item-manage-card {
+  background: #fff;
+  border: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--pop);
+  margin-bottom: 16px;
+}
+
+.app .item-manage-card .item-thumb {
+  border: var(--line);
+  border-radius: 10px;
+}
+
+.app .status-select {
+  border: var(--line);
+  border-radius: 999px;
+  font-family: var(--round);
+}
+
+.app .item-manage-actions button { border-radius: 999px; }
+
+.app .edit-item-form { border-top: 1.5px dashed rgba(26, 26, 26, 0.25); }
+
+.state-pill {
+  font-family: var(--round);
+  font-weight: 400;
+  border-radius: 999px;
+}
+
+.order-box {
+  background: #fff8e6;
+  border: 1.5px dashed var(--ink);
+  border-radius: 12px;
+}
+
+/* 접근 불가 안내 */
+.app h2 { font-family: var(--round); font-weight: 400; color: var(--brand); }
+
+/* 상품 등록 화면 상단 셀러 박스 (인라인 스타일이라 !important로 덮음) */
+#seller-badge,
+#edit-seller-form {
+  background: #fff !important;
+  border: var(--line) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--pop);
+  color: var(--ink) !important;
+}
+
+#category-select {
+  border: var(--line) !important;
+  border-radius: 12px !important;
+  font-family: inherit;
 }
