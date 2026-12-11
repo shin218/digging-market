@@ -78,7 +78,6 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 460px;
     border-radius: 10px;
     overflow: hidden;
     text-decoration: none;
@@ -130,7 +129,7 @@
     margin: 0 0 14px;
   }
 
-  .m25 .prints { position: relative; height: 250px; }
+  .m25 .prints { position: relative; height: 150px; }
 
   .m25 .print {
     position: absolute;
@@ -148,13 +147,13 @@
     filter: sepia(0.28) saturate(0.78) contrast(0.92) brightness(1.04);
   }
 
-  .m25 .print-a { width: 88%; height: 190px; left: 0; top: 50px; transform: rotate(-2deg); z-index: 1; }
-  .m25 .print-b { width: 36%; height: 140px; right: 2%; top: 0; transform: rotate(5deg); }
+  .m25 .print-a { width: 72%; height: 112px; left: 0; top: 30px; transform: rotate(-2deg); z-index: 1; }
+  .m25 .print-b { width: 32%; height: 92px; right: 4%; top: 0; transform: rotate(5deg); }
 
   .m25 .word {
     font-family: "Cormorant Garamond", serif;
     font-weight: 500;
-    font-size: clamp(46px, 12vw, 60px);
+    font-size: clamp(36px, 9vw, 44px);
     line-height: 0.98;
     margin: 8px 0 0;
   }
@@ -195,7 +194,7 @@
   .m26 {
     background: var(--cream);
     border: 8px solid var(--red);
-    padding: 74px 18px 20px;
+    padding: 64px 18px 20px;
     text-align: center;
     align-items: center;
   }
@@ -233,7 +232,7 @@
   .m26 .title {
     font-family: "Jua", sans-serif;
     font-weight: 400;
-    font-size: clamp(36px, 10vw, 46px);
+    font-size: clamp(30px, 8vw, 36px);
     line-height: 1.08;
     color: var(--red);
     margin: 0;
@@ -254,8 +253,8 @@
   .m26 img {
     display: block;
     width: 100%;
-    max-width: 440px;
-    flex: 1 1 auto;
+    max-width: 190px;
+    flex: 0 0 auto;
     min-height: 0;
     object-fit: contain;
     margin: 10px auto 0;
@@ -272,8 +271,10 @@
     letter-spacing: 2px;
     font-size: 14px;
     padding: 10px 8px;
-    margin: 6px -18px 16px;
+    margin: auto -18px 16px;
   }
+
+  .m26 .actions { margin-top: 0; }
 
   .m26 .enter {
     align-self: center;
@@ -290,6 +291,7 @@
   /* 들어가기 + 관리자 버튼 */
   .actions {
     display: flex;
+    flex-direction: column;
     gap: 8px;
     margin-top: auto;
     align-self: stretch;
@@ -302,7 +304,7 @@
     transition: transform 0.15s ease;
   }
 
-  .actions .enter:first-child { flex: 1; justify-content: center; }
+  .actions .enter { justify-content: center; }
   .actions .enter:hover { transform: translateY(-2px); }
   .actions .enter:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
 
@@ -310,6 +312,20 @@
     background: transparent;
     color: #3a322e;
     border: 1px solid #3a322e;
+  }
+
+  .m25 .enter.seller {
+    background: transparent;
+    color: #3a322e;
+    border: 1px dashed #8a7f75;
+  }
+
+  .m26 .enter.seller {
+    background: var(--cream);
+    color: var(--ink);
+    border: 2px dashed var(--ink);
+    box-shadow: none;
+    padding: 12px 18px;
   }
 
   .m26 .enter.admin {
@@ -341,6 +357,7 @@
       <div class="actions">
         <a class="enter" href="https://christmas-market-2bjb.onrender.com/">12/25 마켓 들어가기 →</a>
         <a class="enter admin" href="https://christmas-market-2bjb.onrender.com/admin">관리자 →</a>
+        <a class="enter seller" href="https://christmas-market-2bjb.onrender.com/sell?token=55a76d51-0">셀러 화면 (테스트) →</a>
       </div>
     </div>
 
@@ -354,6 +371,7 @@
       <div class="actions">
         <a class="enter" href="https://santa-market.onrender.com/">12/26 마켓 들어가기 →</a>
         <a class="enter admin" href="https://santa-market.onrender.com/admin">관리자 →</a>
+        <a class="enter seller" href="https://santa-market.onrender.com/sell?token=2ed7ff7a-9">셀러 화면 (테스트) →</a>
       </div>
     </div>
   </div>
