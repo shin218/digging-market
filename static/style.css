@@ -310,6 +310,17 @@ textarea {
   object-fit: cover;
 }
 
+.photo-actions {
+  display: flex;
+  gap: 8px;
+  margin: -4px 0 12px;
+}
+
+.photo-actions .btn-outline {
+  flex: 1;
+  width: auto;
+}
+
 .upload-box .placeholder {
   color: var(--muted);
   font-size: 13px;

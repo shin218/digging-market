@@ -66,11 +66,17 @@
     <form id="sell-form" style="display:none;">
       <div class="upload-box" id="upload-box">
         <div class="placeholder" id="upload-placeholder">
-          📷<br />사진 촬영 / 업로드
+          📷<br />상품 사진을 찍거나<br />앨범에서 골라주세요
         </div>
         <img id="preview-img" style="display:none" />
       </div>
-      <input type="file" id="image-input" accept="image/*" capture="environment" style="display:none" />
+      <div class="photo-actions">
+        <button type="button" class="btn-outline" id="camera-btn">📷 사진 찍기</button>
+        <button type="button" class="btn-outline" id="album-btn">🖼️ 앨범에서 선택</button>
+      </div>
+      <!-- 카메라 바로 열기(capture)와 앨범 선택을 따로 둔다. capture가 있으면 휴대폰에서 앨범을 고를 수 없다 -->
+      <input type="file" id="camera-input" accept="image/*" capture="environment" style="display:none" />
+      <input type="file" id="image-input" accept="image/*" style="display:none" />
 
       <div class="ai-assist" id="ai-assist" style="display:none">
         <button type="button" class="btn-outline ai-assist-btn" id="ai-assist-btn">✨ AI로 상품명·설명 채우기</button>
@@ -163,6 +169,7 @@ function testInstagramLink(inputId) {
 
 const uploadBox = document.getElementById('upload-box');
 const imageInput = document.getElementById('image-input');
+const cameraInput = document.getElementById('camera-input');
 const previewImg = document.getElementById('preview-img');
 const uploadPlaceholder = document.getElementById('upload-placeholder');
 const aiBadge = document.getElementById('ai-badge');
@@ -271,7 +278,10 @@ async function saveSellerInfo() {
   }
 }
 
+// 사진 칸을 누르면 앨범, 버튼으로는 카메라/앨범을 골라서 연다
 uploadBox.addEventListener('click', () => imageInput.click());
+document.getElementById('album-btn').addEventListener('click', () => imageInput.click());
+document.getElementById('camera-btn').addEventListener('click', () => cameraInput.click());
 
 // 가격 입력에 실시간 콤마 포맷 적용
 priceInput.addEventListener('input', () => {
@@ -305,7 +315,7 @@ document.querySelectorAll('#sale-type-toggle button').forEach(btn => {
   });
 });
 
-imageInput.addEventListener('change', async (e) => {
+function onPhotoPicked(e) {
   const file = e.target.files[0];
   if (!file) return;
   selectedFile = file;
@@ -321,7 +331,9 @@ imageInput.addEventListener('change', async (e) => {
   // 사진만 올리고, AI는 셀러가 버튼을 눌렀을 때만 돌린다
   document.getElementById('ai-assist').style.display = 'block';
   aiBadge.style.display = 'none';
-});
+}
+imageInput.addEventListener('change', onPhotoPicked);
+cameraInput.addEventListener('change', onPhotoPicked);
 
 document.getElementById('ai-assist-btn').addEventListener('click', runAiAssist);
 
@@ -468,6 +480,7 @@ function resetSellForm() {
   document.getElementById('sell-form').reset();
   selectedFile = null;
   imageInput.value = '';
+  cameraInput.value = '';
   previewImg.src = '';
   previewImg.style.display = 'none';
   uploadPlaceholder.style.display = '';
