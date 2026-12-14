@@ -1218,15 +1218,25 @@ def list_items(category: Optional[str] = None, status: Optional[str] = "availabl
 
 @app.get("/api/items/{item_id}")
 def get_item(item_id: str):
+    # 조회만 한다. 조회수는 손님이 상세를 열 때 /view로 따로 센다 (셀러 미리보기·새로고침은 제외)
     finalize_expired_auctions()
     conn = get_db()
-    conn.execute("UPDATE items SET views = views + 1 WHERE id = ?", (item_id,))
-    conn.commit()
     row = conn.execute("SELECT * FROM item_view WHERE id = ?", (item_id,)).fetchone()
     conn.close()
     if not row:
         raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다")
     return public_item(row)
+
+
+@app.post("/api/items/{item_id}/view")
+def count_item_view(item_id: str):
+    conn = get_db()
+    cur = conn.execute("UPDATE items SET views = views + 1 WHERE id = ?", (item_id,))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다")
+    return {"ok": True}
 
 
 @app.post("/api/items/{item_id}/like")
