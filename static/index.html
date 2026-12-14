@@ -76,6 +76,12 @@ function escapeAttr(v) {
   return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
+/** 업로드 사진을 줄인 버전 주소로 바꾼다 (thumb: 목록·진열대, large: 상세) */
+function imgSrc(path, size) {
+  const m = /^\/uploads\/([^/?#]+)$/.exec(path || '');
+  return m ? `/img/${size}/${m[1]}` : (path || '');
+}
+
 const SHOWCASE_STAMP = { reserved: '예약중', sold_out: '판매완료' };
 const SHOWCASE_LIMIT = 10;       // 진열대에 올릴 최대 개수
 const SHOWCASE_LIKE_WEIGHT = 3; // 찜 1개 = 조회 3회로 계산
@@ -85,7 +91,7 @@ function showcaseCardHtml(item, clone) {
   const stamp = SHOWCASE_STAMP[item.status];
   return `
     <a class="showcase-card${stamp ? ' is-closed' : ''}" href="/feed?item=${encodeURIComponent(item.id)}"${clone ? ' aria-hidden="true" tabindex="-1"' : ''}>
-      <span class="showcase-photo"><img src="${escapeAttr(item.image_path)}" alt="${clone ? '' : escapeAttr(item.title)}" loading="lazy" />${stamp ? `<span class="showcase-stamp">${stamp}</span>` : ''}${item.likes > 0 ? `<span class="showcase-likes" aria-label="찜 ${item.likes}개">♥ ${item.likes}</span>` : ''}</span>
+      <span class="showcase-photo"><img src="${escapeAttr(imgSrc(item.image_path, 'thumb'))}" alt="${clone ? '' : escapeAttr(item.title)}" decoding="async" />${stamp ? `<span class="showcase-stamp">${stamp}</span>` : ''}${item.likes > 0 ? `<span class="showcase-likes" aria-label="찜 ${item.likes}개">♥ ${item.likes}</span>` : ''}</span>
       <span class="showcase-title">${item.sale_type === 'auction' ? '<em>경매</em>' : ''}${escapeAttr(item.title)}</span>
       <span class="showcase-price">${price}원</span>
     </a>`;

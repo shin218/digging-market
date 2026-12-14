@@ -166,6 +166,12 @@ function inquiryTime(createdAt) {
 
 const editingReplies = new Set();
 // 답변 완료 목록: 기본은 펼쳐서 흐리게, ⌃ 로 접기 (접은 상태는 이 기기에 기억)
+/** 업로드 사진을 줄인 버전 주소로 바꾼다 (thumb: 목록·진열대, large: 상세) */
+function imgSrc(path, size) {
+  const m = /^\/uploads\/([^/?#]+)$/.exec(path || '');
+  return m ? `/img/${size}/${m[1]}` : (path || '');
+}
+
 let answeredCollapsed = localStorage.getItem('answered_collapsed') === '1';
 
 function toggleAnswered() {
@@ -363,7 +369,7 @@ function renderItemCard(item) {
   return `
     <div class="item-manage-card" id="card-${item.id}">
       <div class="item-manage-row">
-        <img class="item-thumb" src="${item.image_path}" alt="" />
+        <img class="item-thumb" src="${imgSrc(item.image_path, 'thumb')}" alt="" loading="lazy" decoding="async" />
         <div style="flex:1; min-width:0;">
           <p style="margin:0; font-weight:600; font-size:13px;">${escapeHtml(item.title)}</p>
           <p style="margin:3px 0 0; font-size:12px; color:var(--muted);">${saleInfoHtml(item)}</p>
