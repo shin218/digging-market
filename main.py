@@ -725,6 +725,58 @@ class CategoryOrder(BaseModel):
     ids: list[str]
 
 
+class IconSuggestRequest(BaseModel):
+    name: str
+
+
+def _clean_emoji_list(values, limit: int = 4) -> list:
+    """AI 응답에서 이모지처럼 보이는 짧은 값만 남긴다 (글자·숫자·중복 제거)."""
+    out = []
+    for v in values if isinstance(values, list) else []:
+        v = str(v).strip()
+        if not v or len(v) > 8 or any(ch.isalnum() for ch in v) or v in out:
+            continue
+        out.append(v)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def suggest_category_icons(name: str) -> list:
+    """카테고리 이름에 어울리는 이모지 최대 4개. 키가 없거나 실패하면 빈 목록 (관리자가 직접 고름)."""
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        return []
+    try:
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=api_key, timeout=15.0)
+        prompt = (
+            "플리마켓 상품 카테고리 이름에 어울리는 이모지를 골라주세요.\n"
+            f"카테고리 이름: {json.dumps(name, ensure_ascii=False)}\n"
+            "가장 잘 어울리는 것부터 서로 다른 이모지 4개를 JSON 배열로만 답하세요 (다른 텍스트 없이). "
+            '예: ["📷", "🎞️", "📸", "🎥"]'
+        )
+        message = client.messages.create(
+            model="claude-sonnet-5",
+            max_tokens=60,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text = message.content[0].text.strip().replace("```json", "").replace("```", "").strip()
+        return _clean_emoji_list(json.loads(text))
+    except Exception as e:
+        print(f"[이모지 추천 실패] {type(e).__name__}: {e}", flush=True)
+        return []
+
+
+@app.post("/api/admin/categories/suggest-icons")
+def suggest_icons(payload: IconSuggestRequest):
+    name = payload.name.strip()[:30]
+    if not name:
+        return {"icons": []}
+    return {"icons": suggest_category_icons(name)}
+
+
 @app.put("/api/admin/categories/order")
 def reorder_categories(payload: CategoryOrder):
     conn = get_db()

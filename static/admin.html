@@ -75,7 +75,14 @@
       </p>
 
       <form id="category-form" style="margin-bottom: 20px;">
+        <label>카테고리 이름</label>
+        <input type="text" id="category-name" placeholder="예: 필름카메라" autocomplete="off" required />
+
         <label>아이콘 (이모지 하나)</label>
+        <div class="icon-suggest" id="icon-suggest" hidden>
+          <span class="icon-suggest-label">✨ AI 추천</span>
+          <div class="icon-suggest-row" id="icon-suggest-row"></div>
+        </div>
         <div class="tag-row" id="icon-presets" style="margin-bottom:8px;">
           <span class="tag selectable" data-icon="💿">💿</span>
           <span class="tag selectable" data-icon="📼">📼</span>
@@ -87,10 +94,7 @@
           <span class="tag selectable" data-icon="🎨">🎨</span>
           <span class="tag selectable" data-icon="📦">📦</span>
         </div>
-        <input type="text" id="category-icon" placeholder="위에서 고르거나 직접 이모지 입력" maxlength="4" required />
-
-        <label>카테고리 이름</label>
-        <input type="text" id="category-name" placeholder="예: 필름카메라" required />
+        <input type="text" id="category-icon" placeholder="이름을 쓰면 AI가 골라줘요 · 직접 입력도 가능" maxlength="4" required />
 
         <button type="submit" class="btn-primary">카테고리 추가</button>
       </form>
@@ -472,12 +476,82 @@ function copyLink(token) {
 }
 
 // ---------------- 카테고리 관리 ----------------
-document.querySelectorAll('#icon-presets .tag').forEach(tag => {
-  tag.addEventListener('click', () => {
-    document.querySelectorAll('#icon-presets .tag').forEach(t => t.classList.remove('active'));
-    tag.classList.add('active');
-    document.getElementById('category-icon').value = tag.dataset.icon;
+// 관리자가 아이콘을 직접 고르거나 입력했으면 AI 추천이 덮어쓰지 않는다
+let iconPickedByHand = false;
+
+function markIconChips(icon) {
+  document.querySelectorAll('#icon-presets .tag, #icon-suggest-row .icon-chip').forEach(t => {
+    t.classList.toggle('active', t.dataset.icon === icon);
   });
+}
+
+function pickIcon(icon, byHand) {
+  document.getElementById('category-icon').value = icon;
+  if (byHand) iconPickedByHand = true;
+  markIconChips(icon);
+}
+
+document.querySelectorAll('#icon-presets .tag').forEach(tag => {
+  tag.addEventListener('click', () => pickIcon(tag.dataset.icon, true));
+});
+document.getElementById('category-icon').addEventListener('input', e => {
+  iconPickedByHand = e.target.value.trim() !== '';
+  markIconChips(e.target.value.trim());
+});
+
+// ---- 이름을 쓰고 잠깐 멈추면 AI가 이모지를 추천 (하나씩 뿅뿅 등장) ----
+const ICON_SUGGEST_DELAY = 600;   // 입력을 멈추고 이만큼 지나면 요청
+const ICON_POP_GAP = 170;         // 추천 이모지가 하나씩 나타나는 간격
+let iconSuggestTimer = null;
+let iconSuggestSeq = 0;
+
+function renderIconSuggest(state, icons = []) {
+  const box = document.getElementById('icon-suggest');
+  const row = document.getElementById('icon-suggest-row');
+  if (state === 'hidden') { box.hidden = true; row.innerHTML = ''; return; }
+  box.hidden = false;
+  if (state === 'loading') {
+    row.innerHTML = '<span class="icon-thinking" aria-label="AI가 고르는 중"><i></i><i></i><i></i></span>';
+    return;
+  }
+  if (!icons.length) {
+    row.innerHTML = '<span class="icon-suggest-empty">추천을 못 받았어요. 아래에서 골라주세요</span>';
+    return;
+  }
+  row.innerHTML = icons.map((icon, i) => `
+    <button type="button" class="icon-chip" data-icon="${escapeHtml(icon)}" style="animation-delay:${i * ICON_POP_GAP}ms">${escapeHtml(icon)}</button>
+  `).join('');
+  row.querySelectorAll('.icon-chip').forEach(chip => {
+    chip.addEventListener('click', () => pickIcon(chip.dataset.icon, true));
+  });
+  // 첫 번째 추천이 '뿅' 하고 내려앉을 때 아이콘 칸에 넣는다 (직접 고른 게 없을 때만)
+  const first = row.querySelector('.icon-chip');
+  const autoPick = () => { if (!iconPickedByHand && first.isConnected) pickIcon(first.dataset.icon, false); };
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) autoPick();
+  else first.addEventListener('animationend', autoPick, { once: true });
+}
+
+async function requestIconSuggest(name) {
+  const seq = ++iconSuggestSeq;
+  renderIconSuggest('loading');
+  let icons = [];
+  try {
+    const res = await fetch('/api/admin/categories/suggest-icons', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (res.ok) icons = (await res.json()).icons || [];
+  } catch (e) { /* 추천 실패해도 직접 고르면 됨 */ }
+  if (seq !== iconSuggestSeq) return;  // 그사이 이름이 또 바뀌었으면 버림
+  renderIconSuggest('icons', icons);
+}
+
+document.getElementById('category-name').addEventListener('input', e => {
+  clearTimeout(iconSuggestTimer);
+  const name = e.target.value.trim();
+  if (!name) { iconSuggestSeq++; renderIconSuggest('hidden'); return; }
+  iconSuggestTimer = setTimeout(() => requestIconSuggest(name), ICON_SUGGEST_DELAY);
 });
 
 document.getElementById('category-form').addEventListener('submit', async (e) => {
@@ -497,7 +571,10 @@ document.getElementById('category-form').addEventListener('submit', async (e) =>
   });
   if (res.ok) {
     document.getElementById('category-form').reset();
-    document.querySelectorAll('#icon-presets .tag').forEach(t => t.classList.remove('active'));
+    iconPickedByHand = false;
+    iconSuggestSeq++;
+    renderIconSuggest('hidden');
+    markIconChips('');
     showToast('카테고리가 추가됐어요');
     loadCategories();
   } else {
