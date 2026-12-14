@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -90,6 +90,19 @@ def _admin_password_ok(header: str, password: str) -> bool:
         return False
     _, _, given = decoded.partition(":")
     return secrets.compare_digest(given.encode("utf-8"), password.encode("utf-8"))
+
+
+# 업로드 사진은 상품마다 새 파일 이름으로 저장되고 덮어쓰지 않으므로 브라우저가 오래 보관해도 된다
+IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+
+
+@app.middleware("http")
+async def cache_images(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if response.status_code == 200 and (path.startswith("/uploads/") or path.startswith("/img/")):
+        response.headers["Cache-Control"] = IMMUTABLE_CACHE
+    return response
 
 
 @app.middleware("http")
@@ -1226,13 +1239,8 @@ def delete_item(item_id: str, token: str):
         tx.execute("DELETE FROM bids WHERE item_id = ?", (item_id,))
         tx.execute("DELETE FROM orders WHERE item_id = ?", (item_id,))
         tx.execute("DELETE FROM items WHERE id = ?", (item_id,))
-    # 업로드된 이미지 파일도 같이 정리
-    try:
-        img_path = UPLOAD_DIR / Path(item["image_path"]).name
-        if img_path.exists():
-            img_path.unlink()
-    except Exception:
-        pass
+    # 업로드된 이미지 파일(원본 + 줄인 사진)도 같이 정리
+    remove_image_files(item["image_path"])
     return {"message": "삭제되었습니다"}
 
 
@@ -1549,6 +1557,67 @@ def get_stats():
         "buy_now_orders": buy_now_orders,
         "auction_wins": auction_wins,
     }
+
+
+# ---------------------------------------------------------------------------
+# 줄인 사진 (모바일 목록·진열대·상세용)
+#   셀러가 올린 원본(수 MB)을 그대로 보내면 휴대폰에서 늦게 뜬다.
+#   /img/{size}/{파일명} 으로 요청하면 처음 한 번 줄여서 uploads/resized/에 저장해 두고 그 파일을 준다.
+#   줄이지 못하는 형식이면 원본을 그대로 준다.
+# ---------------------------------------------------------------------------
+IMAGE_SIZES = {"thumb": 600, "large": 1200}  # 긴 변 기준 px (모바일 2열 목록 / 상세 화면, 고해상도 화면 감안)
+RESIZED_DIR = UPLOAD_DIR / "resized"
+SAFE_IMAGE_NAME = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$")
+
+
+def resized_path(size: str, filename: str) -> Path:
+    return RESIZED_DIR / size / f"{Path(filename).stem}.webp"
+
+
+def make_resized(src: Path, dest: Path, max_side: int) -> bool:
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return False
+    try:
+        with Image.open(src) as img:
+            img.draft("RGB", (max_side, max_side))  # JPEG은 디코딩 단계에서 미리 줄여 메모리·시간 절약
+            img = ImageOps.exif_transpose(img)  # 휴대폰 사진의 회전 정보 반영
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+            img.thumbnail((max_side, max_side), Image.LANCZOS)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:6]}.tmp")
+            img.save(tmp, "WEBP", quality=80, method=4)
+            tmp.replace(dest)
+        return True
+    except Exception:
+        return False
+
+
+@app.get("/img/{size}/{filename}")
+def resized_image(size: str, filename: str):
+    if size not in IMAGE_SIZES or not SAFE_IMAGE_NAME.match(filename):
+        raise HTTPException(status_code=404, detail="Not Found")
+    src = UPLOAD_DIR / filename
+    if not src.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+    dest = resized_path(size, filename)
+    if dest.is_file() or make_resized(src, dest, IMAGE_SIZES[size]):
+        return FileResponse(dest, media_type="image/webp")
+    return FileResponse(src)
+
+
+def remove_image_files(image_path: str) -> None:
+    name = Path(image_path or "").name
+    if not name:
+        return
+    for path in [UPLOAD_DIR / name] + [resized_path(size, name) for size in IMAGE_SIZES]:
+        try:
+            if path.is_file():
+                path.unlink()
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------------------

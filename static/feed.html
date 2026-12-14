@@ -193,6 +193,12 @@ function boothLabel(booth) {
   return escapeHtml(String(booth).trim().replace(/번$/, '')) + '번 부스';
 }
 
+/** 업로드 사진을 줄인 버전 주소로 바꾼다 (thumb: 목록·진열대, large: 상세) */
+function imgSrc(path, size) {
+  const m = /^\/uploads\/([^/?#]+)$/.exec(path || '');
+  return m ? `/img/${size}/${m[1]}` : (path || '');
+}
+
 /** '부영의 레코드샵 · 1번 부스' — 부스가 없으면 셀러 이름만 */
 function sellerBoothText(item) {
   return [item.seller_name ? escapeHtml(item.seller_name) : '', item.booth_number ? boothLabel(item.booth_number) : '']
@@ -394,7 +400,7 @@ function renderItem(item) {
 
   return `
     <div class="item-card${isClosed ? ' is-closed' : ''}" data-id="${escapeAttr(item.id)}">
-      <img class="item-thumb" src="${escapeAttr(item.image_path)}" alt="${escapeAttr(item.title)}" />
+      <img class="item-thumb" src="${escapeAttr(imgSrc(item.image_path, 'thumb'))}" loading="lazy" decoding="async" alt="${escapeAttr(item.title)}" />
       <div class="item-info">
         <p class="title">${auctionBadge}<span class="title-text">${escapeHtml(item.title)}</span>${soldBadge}${reservedBadge}</p>
         <p class="price">${priceLine}</p>
@@ -624,7 +630,7 @@ function openDetail(itemId) {
   content.classList.remove('closed-view');
   content.innerHTML = `
     <div class="detail-media">
-      <img class="detail-image" src="${escapeAttr(item.image_path)}" alt="${escapeAttr(item.title)}" />
+      <img class="detail-image" src="${escapeAttr(imgSrc(item.image_path, 'large'))}" alt="${escapeAttr(item.title)}" />
       <div class="stamp" id="detail-stamp" aria-hidden="true"></div>
     </div>
     <div class="detail-title">
