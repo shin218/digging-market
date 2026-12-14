@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, BackgroundTasks
 from fastapi.responses import Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -1015,6 +1015,7 @@ async def create_item(
     sale_type: str = Form("fixed"),  # fixed | auction
     buy_now_price: Optional[int] = Form(None),  # 경매일 때만, 선택
     auction_minutes: Optional[int] = Form(None),  # 경매일 때만, 필수
+    background_tasks: BackgroundTasks = None,
 ):
     seller = get_seller_by_token(token)
     if not seller:
@@ -1053,6 +1054,9 @@ async def create_item(
     contents = await image.read()
     with open(image_path, "wb") as f:
         f.write(contents)
+    # 응답을 보낸 뒤 줄인 사진을 미리 만들어 둔다 → 첫 손님도 만드는 시간을 기다리지 않음
+    if background_tasks is not None:
+        background_tasks.add_task(prepare_resized_images, image_filename)
 
     conn = get_db()
     conn.execute(
@@ -1593,6 +1597,14 @@ def make_resized(src: Path, dest: Path, max_side: int) -> bool:
         return True
     except Exception:
         return False
+
+
+def prepare_resized_images(filename: str) -> None:
+    src = UPLOAD_DIR / filename
+    for size, max_side in IMAGE_SIZES.items():
+        dest = resized_path(size, filename)
+        if src.is_file() and not dest.is_file():
+            make_resized(src, dest, max_side)
 
 
 @app.get("/img/{size}/{filename}")

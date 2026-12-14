@@ -618,6 +618,19 @@ async function submitInquiry() {
   }
 }
 
+/**
+ * 상세 사진: 목록에서 이미 받아둔 작은 사진을 먼저 보여주고,
+ * 큰 사진을 다 받으면 바꿔 끼운다 (누르자마자 사진이 보이도록).
+ */
+function upgradeDetailImage(img, path) {
+  if (!img) return;
+  const large = imgSrc(path, 'large');
+  if (!large || img.getAttribute('src') === large) return;
+  const loader = new Image();
+  loader.onload = () => { if (img.isConnected) img.src = large; };
+  loader.src = large;
+}
+
 function openDetail(itemId) {
   const item = currentItems.find(i => i.id === itemId);
   if (!item) return;
@@ -630,7 +643,7 @@ function openDetail(itemId) {
   content.classList.remove('closed-view');
   content.innerHTML = `
     <div class="detail-media">
-      <img class="detail-image" src="${escapeAttr(imgSrc(item.image_path, 'large'))}" alt="${escapeAttr(item.title)}" />
+      <img class="detail-image" src="${escapeAttr(imgSrc(item.image_path, 'thumb'))}" alt="${escapeAttr(item.title)}" />
       <div class="stamp" id="detail-stamp" aria-hidden="true"></div>
     </div>
     <div class="detail-title">
@@ -645,6 +658,7 @@ function openDetail(itemId) {
     <div id="detail-contact"></div>
     <div id="detail-inquiry"></div>
   `;
+  upgradeDetailImage(content.querySelector('.detail-image'), item.image_path);
   renderInquirySection(item);
   content.scrollTop = 0;
   document.getElementById('modal').style.display = 'flex';
