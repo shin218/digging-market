@@ -57,6 +57,7 @@ MARKETS = {
             "event_date": "12.25 (금)",
             "event_time": "13:00 – 18:00",
             "event_place": "남가좌동 333-12 F1, B1",
+            "event_map_query": "서울 서대문구 남가좌동 333-12",
         },
     },
     "26": {
@@ -69,6 +70,7 @@ MARKETS = {
             "event_date": "12.26 (토)",
             "event_time": "13:00 – 22:00",
             "event_place": "은평구 응암로21가길 27",
+            "event_map_query": "서울 은평구 응암로21가길 27",
         },
     },
 }
@@ -653,7 +655,8 @@ def get_client_config():
 # ---------------------------------------------------------------------------
 # 행사 정보 (날짜/시간/장소) — admin이 설정하고 랜딩 페이지가 끌어옴
 # ---------------------------------------------------------------------------
-EVENT_SETTING_KEYS = ("event_date", "event_time", "event_place")
+# event_map_query: 지도 앱(네이버·카카오)에 넘길 검색용 주소. 화면용 장소 문구(층수 등 포함)와 따로 둔다.
+EVENT_SETTING_KEYS = ("event_date", "event_time", "event_place", "event_map_query")
 
 
 @app.get("/api/event")
@@ -663,13 +666,17 @@ def get_event_settings():
     conn.close()
     settings = {row["key"]: row["value"] for row in rows}
     defaults = current_market()["event_defaults"]
-    return {k: settings.get(k) or defaults.get(k, "") for k in EVENT_SETTING_KEYS}
+    result = {k: settings.get(k) or defaults.get(k, "") for k in EVENT_SETTING_KEYS}
+    # 검색용 주소를 따로 안 정했으면 화면용 장소 문구로 검색한다
+    result["event_map_query"] = result["event_map_query"] or result["event_place"]
+    return result
 
 
 class EventSettingsUpdate(BaseModel):
     event_date: str = ""
     event_time: str = ""
     event_place: str = ""
+    event_map_query: str = ""
 
 
 @app.post("/api/admin/event")

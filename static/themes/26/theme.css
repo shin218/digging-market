@@ -832,3 +832,14 @@ select,
   font-size: 12px;
   box-shadow: 2px 2px 0 var(--ink);
 }
+
+.place-card .place-hint { font-family: var(--round); font-size: 12px; color: var(--brand); }
+.map-sheet { border-top: 3px solid var(--ink); }
+.map-sheet-title { font-family: var(--round); font-weight: 400; font-size: 19px; }
+.map-sheet-btn {
+  font-family: var(--round);
+  font-weight: 400;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.map-sheet-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }

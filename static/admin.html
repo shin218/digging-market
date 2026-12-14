@@ -128,6 +128,10 @@
         <label>장소</label>
         <input type="text" id="event-place-input" placeholder="예: 연남동 경의선숲길 인근" />
 
+        <label>지도 검색용 주소</label>
+        <input type="text" id="event-map-query-input" placeholder="예: 서울 마포구 연남동 239-49" />
+        <p class="field-hint">메인에서 장소를 누르면 이 주소로 네이버 지도·카카오맵을 열어요. 층수 없이 도로명이나 지번 주소만 적어주세요. 비워두면 위 장소 문구로 검색해요.</p>
+
         <button type="submit" class="btn-primary">저장</button>
       </form>
     </div>
@@ -691,6 +695,7 @@ async function loadEventSettings() {
   document.getElementById('event-date-input').value = data.event_date || '';
   document.getElementById('event-time-input').value = data.event_time || '';
   document.getElementById('event-place-input').value = data.event_place || '';
+  document.getElementById('event-map-query-input').value = data.event_map_query || '';
 }
 
 document.getElementById('event-form').addEventListener('submit', async (e) => {
@@ -699,6 +704,7 @@ document.getElementById('event-form').addEventListener('submit', async (e) => {
     event_date: document.getElementById('event-date-input').value.trim(),
     event_time: document.getElementById('event-time-input').value.trim(),
     event_place: document.getElementById('event-place-input').value.trim(),
+    event_map_query: document.getElementById('event-map-query-input').value.trim(),
   };
   const res = await fetch('/api/admin/event', {
     method: 'POST',

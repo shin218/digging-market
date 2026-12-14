@@ -1741,3 +1741,70 @@ body.ai-busy { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .icon-chip, .icon-thinking i { animation: none; }
 }
+
+/* 메인: 장소 → 지도 앱 선택 */
+.place-card.is-linked { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.place-card .place-hint { display: none; margin-top: 4px; font-size: 11px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.place-card.is-linked .place-hint { display: block; }
+.place-card.is-linked:active { transform: scale(0.97); }
+
+.map-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0);
+  transition: background 0.2s ease;
+}
+.map-sheet-backdrop.open { background: rgba(0, 0, 0, 0.4); }
+.map-sheet-backdrop[hidden] { display: none; }  /* display:flex가 hidden을 덮어쓰지 않게 */
+.map-sheet {
+  width: 100%;
+  max-width: 480px;
+  padding: 10px 20px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: var(--cream);
+  transform: translateY(100%);
+  transition: transform 0.22s ease-out;
+}
+.map-sheet-backdrop.open .map-sheet { transform: translateY(0); }
+.map-sheet-grip { width: 40px; height: 4px; margin: 0 auto 14px; border-radius: 2px; background: var(--border); }
+.map-sheet-title { margin: 0 0 4px; font-size: 16px; font-weight: 700; text-align: center; }
+.map-sheet-address { margin: 0 0 16px; font-size: 13px; color: var(--muted); text-align: center; word-break: keep-all; }
+.map-sheet-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 10px);
+  background: #fff;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.map-dot { width: 10px; height: 10px; border-radius: 50%; }
+.map-sheet-btn.naver .map-dot { background: #03c75a; }
+.map-sheet-btn.kakao .map-dot { background: #fee500; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.map-sheet-btn.copy { font-weight: 500; color: var(--muted); }
+.map-sheet-close {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-sheet, .map-sheet-backdrop { transition: none; }
+}

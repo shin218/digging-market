@@ -850,3 +850,7 @@ select,
   font-variant-numeric: lining-nums;
   border-radius: 2px;
 }
+
+.place-card .place-hint { font-family: var(--serif); font-style: italic; font-size: 13px; }
+.map-sheet-title { font-family: var(--serif-ko); font-weight: 700; }
+.map-sheet-btn { font-family: var(--serif-ko); font-weight: 400; }
