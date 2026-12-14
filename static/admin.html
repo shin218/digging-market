@@ -142,6 +142,27 @@
 
 <script>
 const BASE_URL = window.location.origin;
+const MARKET_NAME = 'Digging Market';  // 서버가 화면을 보낼 때 마켓 이름으로 바꿔 넣는다
+
+/** 셀러에게 보낼 문자 내용 (전용 링크 안내) */
+function sellerSmsBody(s) {
+  return `[${MARKET_NAME}] ${s.seller_name}님, 셀러 전용 링크예요.\n`
+    + `이 링크로 들어가면 상품을 등록하고 관리할 수 있어요. 다른 사람에게는 공유하지 마세요.\n`
+    + `${BASE_URL}/sell?token=${s.token}`;
+}
+
+/** 셀러 카드의 연락처 (한 줄에 하나씩): 인스타 → 프로필, 전화번호 → 문자 앱(전용 링크 안내 문구 채워짐) */
+function sellerContactLinks(s) {
+  const parts = [];
+  if (s.contact_link) {
+    parts.push(`<a class="seller-link" href="https://www.instagram.com/${encodeURIComponent(s.contact_link)}/" target="_blank" rel="noopener">📷 @${escapeHtml(s.contact_link)}</a>`);
+  }
+  if (s.contact_phone) {
+    const digits = s.contact_phone.replace(/\D/g, '');
+    parts.push(`<a class="seller-link" href="sms:${digits}?&body=${encodeURIComponent(sellerSmsBody(s))}">✉️ ${escapeHtml(s.contact_phone)}</a>`);
+  }
+  return parts.map(p => `<span class="seller-link-row">${p}</span>`).join('');
+}
 
 // 사용자가 실수로 URL이나 @를 넣어도 순수 아이디만 남기는 정규화
 function normalizeInstagramId(raw) {
@@ -382,9 +403,9 @@ async function loadSellers() {
         <div id="qr-${s.token}" style="flex-shrink:0;"></div>
         <div style="flex:1; min-width:0;">
           <p style="margin:0; font-weight:600; font-size:14px;">${escapeHtml(s.seller_name)}${s.booth_number ? ' · ' + boothText(s.booth_number) : ''}${(s.duplicate_fields || []).length ? `<span class="dup-badge" title="다른 셀러와 겹치는 항목이 있어요">중복: ${s.duplicate_fields.map(f => FIELD_LABELS[f]).join(', ')}</span>` : ''}</p>
-          ${s.contact_link || s.contact_phone ? `<p style="margin:2px 0 0; font-size:12px; color:var(--muted);">${[s.contact_link ? '@' + escapeHtml(s.contact_link) : '', s.contact_phone ? '📞 ' + escapeHtml(s.contact_phone) : ''].filter(Boolean).join(' · ')}</p>` : '<p style="margin:4px 0 0;"><span class="dup-badge" style="margin-left:0;">연락 수단 없음 · 정보 수정에서 입력해주세요</span></p>'}
+          ${s.contact_link || s.contact_phone ? `<p class="seller-links">${sellerContactLinks(s)}</p>` : '<p style="margin:4px 0 0;"><span class="dup-badge" style="margin-left:0;">연락 수단 없음 · 정보 수정에서 입력해주세요</span></p>'}
           ${s.booth_number ? '' : '<p style="margin:4px 0 0;"><span class="dup-badge" style="margin-left:0;">부스 미배정 · 상품 등록 불가</span></p>'}
-          <p style="margin:4px 0; font-size:12px; color:var(--muted); word-break:break-all;">${BASE_URL}/sell?token=${s.token}</p>
+          <p class="seller-links" style="margin:0 0 8px;"><span class="seller-link-row"><a class="seller-link" href="/sell?token=${encodeURIComponent(s.token)}" target="_blank" rel="noopener">🔗 ${BASE_URL}/sell?token=${s.token}</a></span></p>
           <div style="display:flex; gap:6px; align-items:center;">
             <button class="btn-outline" style="width:auto; padding:6px 12px; font-size:12px;" onclick="copyLink('${s.token}')">링크 복사</button>
             ${s.booth_number ? `<button type="button" class="link-btn" onclick="toggleSellerEdit('${s.token}')">정보 수정</button>` : ''}

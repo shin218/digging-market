@@ -1802,3 +1802,13 @@ body.ai-busy { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .map-sheet, .map-sheet-backdrop { transition: none; }
 }
+
+/* 관리자 셀러 카드: 인스타·셀러 링크·문자 바로가기 */
+.seller-link {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+.seller-links { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
+.seller-link-row { display: block; padding: 2px 0; }
