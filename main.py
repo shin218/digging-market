@@ -57,6 +57,7 @@ MARKETS = {
             "event_date": "12.25 (금)",
             "event_time": "13:00 – 18:00",
             "event_place": "남가좌동 333-12 F1, B1",
+            "event_map_query": "서울 서대문구 남가좌동 333-12",
         },
     },
     "26": {
@@ -69,6 +70,7 @@ MARKETS = {
             "event_date": "12.26 (토)",
             "event_time": "13:00 – 22:00",
             "event_place": "은평구 응암로21가길 27",
+            "event_map_query": "서울 은평구 응암로21가길 27",
         },
     },
 }
@@ -261,6 +263,20 @@ def init_db():
         )
         """
     )
+
+    # ---- 카테고리 표시 순서 (관리자가 끌어서 바꿈) ----
+    category_cols = {row["name"] for row in conn.execute("PRAGMA table_info(categories)").fetchall()}
+    if "sort_order" not in category_cols:
+        conn.execute("ALTER TABLE categories ADD COLUMN sort_order INTEGER")
+    unordered = conn.execute("SELECT COUNT(*) c FROM categories WHERE sort_order IS NULL").fetchone()["c"]
+    if unordered:
+        # 지금까지의 등록 순서를 그대로 이어받는다 (이미 순서가 있는 것 뒤에 붙임)
+        start = conn.execute("SELECT COALESCE(MAX(sort_order), -1) m FROM categories").fetchone()["m"] + 1
+        rows = conn.execute(
+            "SELECT id FROM categories WHERE sort_order IS NULL ORDER BY created_at ASC, rowid ASC"
+        ).fetchall()
+        for i, row in enumerate(rows):
+            conn.execute("UPDATE categories SET sort_order = ? WHERE id = ?", (start + i, row["id"]))
 
     # ---- 셀러 연락처(전화번호): 인스타가 없는 셀러의 연락 수단 ----
     seller_cols = {row["name"] for row in conn.execute("PRAGMA table_info(sellers)").fetchall()}
@@ -639,7 +655,8 @@ def get_client_config():
 # ---------------------------------------------------------------------------
 # 행사 정보 (날짜/시간/장소) — admin이 설정하고 랜딩 페이지가 끌어옴
 # ---------------------------------------------------------------------------
-EVENT_SETTING_KEYS = ("event_date", "event_time", "event_place")
+# event_map_query: 지도 앱(네이버·카카오)에 넘길 검색용 주소. 화면용 장소 문구(층수 등 포함)와 따로 둔다.
+EVENT_SETTING_KEYS = ("event_date", "event_time", "event_place", "event_map_query")
 
 
 @app.get("/api/event")
@@ -649,13 +666,17 @@ def get_event_settings():
     conn.close()
     settings = {row["key"]: row["value"] for row in rows}
     defaults = current_market()["event_defaults"]
-    return {k: settings.get(k) or defaults.get(k, "") for k in EVENT_SETTING_KEYS}
+    result = {k: settings.get(k) or defaults.get(k, "") for k in EVENT_SETTING_KEYS}
+    # 검색용 주소를 따로 안 정했으면 화면용 장소 문구로 검색한다
+    result["event_map_query"] = result["event_map_query"] or result["event_place"]
+    return result
 
 
 class EventSettingsUpdate(BaseModel):
     event_date: str = ""
     event_time: str = ""
     event_place: str = ""
+    event_map_query: str = ""
 
 
 @app.post("/api/admin/event")
@@ -676,7 +697,7 @@ def update_event_settings(payload: EventSettingsUpdate):
 @app.get("/api/categories")
 def list_categories():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM categories ORDER BY created_at ASC").fetchall()
+    rows = conn.execute("SELECT * FROM categories ORDER BY sort_order ASC, created_at ASC, rowid ASC").fetchall()
     conn.close()
     return [dict(row) for row in rows]
 
@@ -698,12 +719,84 @@ def create_category(payload: CategoryCreate):
         conn.close()
         raise HTTPException(status_code=400, detail="이미 있는 카테고리예요")
     cat_id = str(uuid.uuid4())[:8]
+    next_order = conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 n FROM categories").fetchone()["n"]
     conn.execute(
-        "INSERT INTO categories (id, name, icon) VALUES (?, ?, ?)", (cat_id, name, icon)
+        "INSERT INTO categories (id, name, icon, sort_order) VALUES (?, ?, ?, ?)", (cat_id, name, icon, next_order)
     )
     conn.commit()
     conn.close()
     return {"id": cat_id, "name": name, "icon": icon}
+
+
+class CategoryOrder(BaseModel):
+    ids: list[str]
+
+
+class IconSuggestRequest(BaseModel):
+    name: str
+
+
+def _clean_emoji_list(values, limit: int = 4) -> list:
+    """AI 응답에서 이모지처럼 보이는 짧은 값만 남긴다 (글자·숫자·중복 제거)."""
+    out = []
+    for v in values if isinstance(values, list) else []:
+        v = str(v).strip()
+        if not v or len(v) > 8 or any(ch.isalnum() for ch in v) or v in out:
+            continue
+        out.append(v)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def suggest_category_icons(name: str) -> list:
+    """카테고리 이름에 어울리는 이모지 최대 4개. 키가 없거나 실패하면 빈 목록 (관리자가 직접 고름)."""
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        return []
+    try:
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=api_key, timeout=15.0)
+        prompt = (
+            "플리마켓 상품 카테고리 이름에 어울리는 이모지를 골라주세요.\n"
+            f"카테고리 이름: {json.dumps(name, ensure_ascii=False)}\n"
+            "가장 잘 어울리는 것부터 서로 다른 이모지 4개를 JSON 배열로만 답하세요 (다른 텍스트 없이). "
+            '예: ["📷", "🎞️", "📸", "🎥"]'
+        )
+        message = client.messages.create(
+            model="claude-sonnet-5",
+            max_tokens=60,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text = message.content[0].text.strip().replace("```json", "").replace("```", "").strip()
+        return _clean_emoji_list(json.loads(text))
+    except Exception as e:
+        print(f"[이모지 추천 실패] {type(e).__name__}: {e}", flush=True)
+        return []
+
+
+@app.post("/api/admin/categories/suggest-icons")
+def suggest_icons(payload: IconSuggestRequest):
+    name = payload.name.strip()[:30]
+    if not name:
+        return {"icons": []}
+    return {"icons": suggest_category_icons(name)}
+
+
+@app.put("/api/admin/categories/order")
+def reorder_categories(payload: CategoryOrder):
+    conn = get_db()
+    current = {row["id"] for row in conn.execute("SELECT id FROM categories").fetchall()}
+    if len(payload.ids) != len(set(payload.ids)) or set(payload.ids) != current:
+        conn.close()
+        # 다른 창에서 추가·삭제된 경우 등: 화면을 새로 불러오게 한다
+        raise HTTPException(status_code=409, detail="카테고리 목록이 바뀌었어요. 새로고침 후 다시 시도해주세요")
+    for i, cat_id in enumerate(payload.ids):
+        conn.execute("UPDATE categories SET sort_order = ? WHERE id = ?", (i, cat_id))
+    conn.commit()
+    conn.close()
+    return {"message": "순서를 저장했어요"}
 
 
 @app.delete("/api/admin/categories/{category_id}")

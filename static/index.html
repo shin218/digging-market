@@ -39,9 +39,27 @@
         <div>🕐</div>
         <div class="label" id="event-time">시간 미정</div>
       </div>
-      <div class="info-card">
+      <div class="info-card place-card" id="place-card" role="button" tabindex="0" aria-haspopup="dialog" aria-label="장소를 지도 앱으로 보기">
         <div>📍</div>
         <div class="label" id="event-place">장소 미정</div>
+        <div class="place-hint">지도 보기 ›</div>
+      </div>
+    </div>
+
+    <!-- 장소를 누르면 아래에서 올라오는 지도 앱 선택 창 -->
+    <div class="map-sheet-backdrop" id="map-sheet" hidden>
+      <div class="map-sheet" role="dialog" aria-modal="true" aria-labelledby="map-sheet-title">
+        <div class="map-sheet-grip" aria-hidden="true"></div>
+        <p class="map-sheet-title" id="map-sheet-title">어떤 지도로 볼까요?</p>
+        <p class="map-sheet-address" id="map-sheet-address"></p>
+        <a class="map-sheet-btn naver" id="map-naver" target="_blank" rel="noopener">
+          <span class="map-dot" aria-hidden="true"></span>네이버 지도로 보기
+        </a>
+        <a class="map-sheet-btn kakao" id="map-kakao" target="_blank" rel="noopener">
+          <span class="map-dot" aria-hidden="true"></span>카카오맵으로 보기
+        </a>
+        <button type="button" class="map-sheet-btn copy" id="map-copy">📋 주소 복사</button>
+        <button type="button" class="map-sheet-close" id="map-close">닫기</button>
       </div>
     </div>
 
@@ -97,6 +115,78 @@ function showcaseCardHtml(item, clone) {
     </a>`;
 }
 
+// ---- 진열대 자동 흐름 + 손으로 넘기기 ----
+// 진열대는 가로 스크롤 영역이고, 스크립트가 천천히 스크롤해서 저절로 흐르게 한다.
+// 손님이 만지거나(터치·마우스·휠) 넘기면 멈추고, 손을 떼고 SHOWCASE_RESUME_MS 뒤 그 자리에서 다시 흐른다.
+// 카드가 두 벌이라, 한 벌 길이만큼 지나가면 같은 그림인 앞쪽 위치로 몰래 되돌린다.
+const SHOWCASE_SECONDS_PER_CARD = 4.5;  // 카드 한 장이 지나가는 시간 (예전 CSS 애니메이션과 같은 속도)
+const SHOWCASE_RESUME_MS = 2000;
+
+function startShowcaseFlow(win, track, count) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;  // 손으로만 넘김
+  const cards = track.children;
+  const loopWidth = () => cards[count].offsetLeft - cards[0].offsetLeft;  // 카드 한 벌 길이
+  let pos = win.scrollLeft;          // 소수점까지 가진 실제 위치 (scrollLeft는 정수로 반올림될 수 있음)
+  let lastSet = pos;
+  let holding = false;               // 손가락·마우스로 누르고 있음
+  let hovering = false;              // PC에서 마우스를 올려둠
+  let idleUntil = 0;                 // 이 시각까지는 자동으로 흐르지 않음
+  let lastTime = null;
+
+  const userTouched = () => { idleUntil = performance.now() + SHOWCASE_RESUME_MS; };
+
+  function wrapIfNeeded() {
+    const loop = loopWidth();
+    if (loop > 0 && win.scrollLeft >= loop) {
+      win.scrollLeft -= loop;
+      pos = lastSet = win.scrollLeft;
+    }
+  }
+
+  function frame(now) {
+    const dt = lastTime === null ? 0 : Math.min(now - lastTime, 100);
+    lastTime = now;
+    const resting = holding || hovering || now < idleUntil;
+    if (!resting) {
+      const speed = loopWidth() / (count * SHOWCASE_SECONDS_PER_CARD);  // px / 초
+      pos += (speed * dt) / 1000;
+      const loop = loopWidth();
+      if (loop > 0 && pos >= loop) pos -= loop;
+      win.scrollLeft = pos;
+      lastSet = win.scrollLeft;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // 손님이 직접 스크롤한 경우(스크립트가 바꾼 값과 다를 때): 잠깐 쉬고, 멈추면 이어서 흐를 위치를 맞춘다
+  let settleTimer = null;
+  win.addEventListener('scroll', () => {
+    if (Math.abs(win.scrollLeft - lastSet) > 1) {
+      userTouched();
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        if (holding) return;
+        wrapIfNeeded();
+        pos = lastSet = win.scrollLeft;
+      }, 150);
+    }
+  }, { passive: true });
+
+  const press = () => { holding = true; userTouched(); };
+  const release = () => { holding = false; userTouched(); pos = win.scrollLeft; };
+  win.addEventListener('touchstart', press, { passive: true });
+  win.addEventListener('touchend', release, { passive: true });
+  win.addEventListener('touchcancel', release, { passive: true });
+  win.addEventListener('mousedown', press);
+  window.addEventListener('mouseup', () => { if (holding) release(); });
+  win.addEventListener('mouseenter', () => { hovering = true; });
+  win.addEventListener('mouseleave', () => { hovering = false; pos = win.scrollLeft; });
+  win.addEventListener('focusin', () => { hovering = true; });
+  win.addEventListener('focusout', () => { hovering = false; pos = win.scrollLeft; });
+
+  requestAnimationFrame(frame);
+}
+
 async function loadShowcase() {
   const section = document.getElementById('showcase');
   const track = document.getElementById('showcase-track');
@@ -119,18 +209,83 @@ async function loadShowcase() {
       track.classList.add('is-static');
       track.innerHTML = items.map(i => showcaseCardHtml(i, false)).join('');
     } else {
-      // 같은 목록을 두 번 이어 붙여서 끊김 없이 돌게 한다 (두 번째 묶음은 화면낭독기에서 숨김)
+      // 같은 목록을 두 번 이어 붙여서 끝없이 이어지게 한다 (두 번째 묶음은 화면낭독기에서 숨김)
       track.innerHTML = items.map(i => showcaseCardHtml(i, false)).join('') + items.map(i => showcaseCardHtml(i, true)).join('');
-      track.style.setProperty('--showcase-duration', `${items.length * 4.5}s`);
     }
     section.hidden = false;
-    // 손가락으로 누르고 있는 동안 멈춤 (마우스는 :hover로 멈춤)
-    track.addEventListener('touchstart', () => track.classList.add('paused'), { passive: true });
-    track.addEventListener('touchend', () => track.classList.remove('paused'));
+    if (items.length >= 4) startShowcaseFlow(track.parentElement, track, items.length);
   } catch (err) {
     // 진열대는 부가 요소라 실패하면 조용히 숨긴 채로 둔다
   }
 }
+
+// ---- 장소 → 네이버 지도 / 카카오맵 ----
+// 앱 전용 주소(nmap://, kakaomap://)는 앱이 없으면 아무 반응이 없어서 웹 주소를 쓴다.
+// 휴대폰에 앱이 있으면 앱으로, 없으면 웹 지도로 열린다.
+let mapQuery = '';
+
+function setupPlaceMap(query) {
+  mapQuery = query.trim();
+  const card = document.getElementById('place-card');
+  card.classList.toggle('is-linked', !!mapQuery);
+  if (!mapQuery) return;
+  const q = encodeURIComponent(mapQuery);
+  document.getElementById('map-naver').href = `https://map.naver.com/p/search/${q}`;
+  document.getElementById('map-kakao').href = `https://map.kakao.com/link/search/${q}`;
+  document.getElementById('map-sheet-address').textContent = mapQuery;
+}
+
+function openMapSheet() {
+  if (!mapQuery) return;
+  const sheet = document.getElementById('map-sheet');
+  sheet.hidden = false;
+  requestAnimationFrame(() => sheet.classList.add('open'));
+  dmTrack('map_sheet_opened', {});
+}
+
+function closeMapSheet() {
+  const sheet = document.getElementById('map-sheet');
+  sheet.classList.remove('open');
+  setTimeout(() => { sheet.hidden = true; }, 220);
+}
+
+async function copyMapAddress() {
+  const btn = document.getElementById('map-copy');
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(mapQuery);
+    ok = true;
+  } catch (e) {
+    // 인스타 앱 안 브라우저 등 clipboard API가 막힌 곳
+    const ta = document.createElement('textarea');
+    ta.value = mapQuery;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    ta.remove();
+  }
+  btn.textContent = ok ? '✅ 복사했어요' : '복사가 안 돼요. 주소를 길게 눌러 복사해주세요';
+  setTimeout(() => { btn.textContent = '📋 주소 복사'; }, 1800);
+  if (ok) dmTrack('map_address_copied', {});
+}
+
+(function bindPlaceMap() {
+  const card = document.getElementById('place-card');
+  card.addEventListener('click', openMapSheet);
+  card.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMapSheet(); }
+  });
+  const sheet = document.getElementById('map-sheet');
+  sheet.addEventListener('click', e => { if (e.target === sheet) closeMapSheet(); });
+  document.getElementById('map-close').addEventListener('click', closeMapSheet);
+  document.getElementById('map-copy').addEventListener('click', copyMapAddress);
+  document.getElementById('map-naver').addEventListener('click', () => dmTrack('map_opened', { provider: 'naver' }));
+  document.getElementById('map-kakao').addEventListener('click', () => dmTrack('map_opened', { provider: 'kakao' }));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeMapSheet(); });
+})();
 
 async function loadEventInfo() {
   try {
@@ -139,6 +294,7 @@ async function loadEventInfo() {
     document.getElementById('event-date').textContent = data.event_date || '날짜 미정';
     document.getElementById('event-time').textContent = data.event_time || '시간 미정';
     document.getElementById('event-place').textContent = data.event_place || '장소 미정';
+    setupPlaceMap(data.event_map_query || '');
   } catch (err) {
     // 실패해도 기본 텍스트("미정")가 이미 표시되어 있으니 그대로 둠
   }

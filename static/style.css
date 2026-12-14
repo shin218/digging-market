@@ -1514,33 +1514,27 @@ body.ai-busy { overflow: hidden; }
   text-decoration: none;
 }
 
+/* 옆으로 스크롤되는 영역: 스크립트가 천천히 스크롤해서 저절로 흐르고, 손님은 손가락으로 넘길 수 있다 */
 .showcase-window {
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
 }
+.showcase-window::-webkit-scrollbar { display: none; }
 
 .showcase-track {
   display: flex;
   gap: 12px;
   width: max-content;
   padding: 6px 20px 10px;
-  animation: showcase-scroll var(--showcase-duration, 50s) linear infinite;
-}
-
-.showcase-track:hover,
-.showcase-track:focus-within,
-.showcase-track.paused { animation-play-state: paused; }
-
-@keyframes showcase-scroll {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
 }
 
 /* 움직임 줄이기 설정이면 자동으로 흐르지 않고 손으로 넘기는 목록 */
 @media (prefers-reduced-motion: reduce) {
-  .showcase-window { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
-  .showcase-track { animation: none; }
+  .showcase-window { -webkit-mask-image: none; mask-image: none; }
   .showcase-card[aria-hidden="true"] { display: none; }
 }
 
@@ -1587,8 +1581,8 @@ body.ai-busy { overflow: hidden; }
 .showcase-price { font-size: 13px; font-weight: 700; }
 
 /* 상품이 4개 미만이면 흐르지 않고 나란히 (넘치면 손으로 넘김) */
-.showcase-track.is-static { animation: none; width: auto; }
-.showcase-window:has(.is-static) { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+.showcase-track.is-static { width: max-content; }
+.showcase-window:has(.is-static) { -webkit-mask-image: none; mask-image: none; }
 
 .showcase-photo { position: relative; }
 
@@ -1652,3 +1646,169 @@ body.ai-busy { overflow: hidden; }
 }
 .storage-note b { color: var(--ink); font-weight: 700; }
 .toast { max-width: calc(100% - 48px); width: max-content; text-align: center; word-break: keep-all; line-height: 1.5; }
+
+/* 관리자: 카테고리 목록 + 끌어서 순서 바꾸기 */
+.category-order-hint { margin: -4px 0 10px; font-size: 12px; color: var(--muted); }
+.category-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 10px 6px 10px 14px;
+  background: #fff;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  position: relative;
+}
+.category-row-icon { font-size: 22px; }
+.category-row-name { flex: 1; font-size: 14px; font-weight: 600; }
+.category-row-note { font-size: 11px; color: var(--muted); }
+.category-row-delete { width: auto; padding: 6px 10px; font-size: 12px; color: var(--danger); border-color: var(--danger); }
+.drag-handle {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;   /* 손잡이에서는 스크롤 대신 끌기 */
+  user-select: none;
+  -webkit-user-select: none;
+}
+#category-list.is-sorting { user-select: none; -webkit-user-select: none; }
+#category-list.is-sorting .drag-handle { cursor: grabbing; }
+.category-row.dragging {
+  z-index: 2;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  border-color: var(--ink);
+}
+
+/* 관리자: 카테고리 이모지 AI 추천 — 하나씩 뿅뿅 */
+.icon-suggest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.035);
+  min-height: 60px;
+}
+.icon-suggest-label { flex: none; font-size: 12px; color: var(--muted); }
+.icon-suggest-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.icon-suggest-empty { font-size: 12px; color: var(--muted); }
+.icon-chip {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  background: #fff;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  animation: icon-pop 0.45s cubic-bezier(0.34, 1.7, 0.64, 1) both;
+}
+.icon-chip.active { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink) inset; }
+@keyframes icon-pop {
+  0%   { opacity: 0; transform: scale(0) rotate(-25deg); }
+  60%  { opacity: 1; transform: scale(1.25) rotate(8deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+.icon-thinking { display: inline-flex; gap: 5px; padding: 0 4px; }
+.icon-thinking i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: icon-thinking 0.9s ease-in-out infinite;
+}
+.icon-thinking i:nth-child(2) { animation-delay: 0.15s; }
+.icon-thinking i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes icon-thinking {
+  0%, 100% { transform: translateY(0); opacity: 0.4; }
+  50%      { transform: translateY(-5px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon-chip, .icon-thinking i { animation: none; }
+}
+
+/* 메인: 장소 → 지도 앱 선택 */
+.place-card.is-linked { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.place-card .place-hint { display: none; margin-top: 4px; font-size: 11px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.place-card.is-linked .place-hint { display: block; }
+.place-card.is-linked:active { transform: scale(0.97); }
+
+.map-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0);
+  transition: background 0.2s ease;
+}
+.map-sheet-backdrop.open { background: rgba(0, 0, 0, 0.4); }
+.map-sheet-backdrop[hidden] { display: none; }  /* display:flex가 hidden을 덮어쓰지 않게 */
+.map-sheet {
+  width: 100%;
+  max-width: 480px;
+  padding: 10px 20px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: var(--cream);
+  transform: translateY(100%);
+  transition: transform 0.22s ease-out;
+}
+.map-sheet-backdrop.open .map-sheet { transform: translateY(0); }
+.map-sheet-grip { width: 40px; height: 4px; margin: 0 auto 14px; border-radius: 2px; background: var(--border); }
+.map-sheet-title { margin: 0 0 4px; font-size: 16px; font-weight: 700; text-align: center; }
+.map-sheet-address { margin: 0 0 16px; font-size: 13px; color: var(--muted); text-align: center; word-break: keep-all; }
+.map-sheet-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 10px);
+  background: #fff;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.map-dot { width: 10px; height: 10px; border-radius: 50%; }
+.map-sheet-btn.naver .map-dot { background: #03c75a; }
+.map-sheet-btn.kakao .map-dot { background: #fee500; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.map-sheet-btn.copy { font-weight: 500; color: var(--muted); }
+.map-sheet-close {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-sheet, .map-sheet-backdrop { transition: none; }
+}
+
+/* 관리자 셀러 카드: 인스타·셀러 링크·문자 바로가기 */
+.seller-link {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+.seller-links { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
+.seller-link-row { display: block; padding: 2px 0; }
