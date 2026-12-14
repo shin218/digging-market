@@ -1812,3 +1812,23 @@ body.ai-busy { overflow: hidden; }
 }
 .seller-links { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
 .seller-link-row { display: block; padding: 2px 0; }
+
+/* 셀러 내 상품: 사진·이름을 누르면 손님 화면 미리보기 */
+.item-preview-link { color: inherit; text-decoration: none; }
+.item-preview-title:hover { text-decoration: underline; }
+.item-preview-hint { margin-left: 2px; font-size: 11px; font-weight: 400; color: var(--brand); white-space: nowrap; }
+
+/* 둘러보기 미리보기 모드: 화면은 손님과 같게, 버튼만 눌리지 않게 */
+.preview-banner {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  text-align: center;
+}
+.is-preview #detail-body,
+.is-preview #detail-contact,
+.is-preview #detail-inquiry,
+.is-preview .like-btn { pointer-events: none; }
