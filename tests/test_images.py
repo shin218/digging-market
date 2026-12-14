@@ -84,3 +84,10 @@ def test_delete_removes_resized_files(client, seller):
     assert res.status_code == 200, res.text
     assert not thumb.is_file()
     assert not (main.UPLOAD_DIR / name).is_file()
+
+
+def test_upload_prepares_resized_images(client, seller):
+    name, _ = upload_photo(client, seller, size=(1600, 1200))
+    # 등록 응답 직후 백그라운드로 만들어 두므로, 첫 요청 전에 이미 파일이 있다
+    for size in main.IMAGE_SIZES:
+        assert main.resized_path(size, name).is_file()
