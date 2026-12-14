@@ -262,6 +262,20 @@ def init_db():
         """
     )
 
+    # ---- 카테고리 표시 순서 (관리자가 끌어서 바꿈) ----
+    category_cols = {row["name"] for row in conn.execute("PRAGMA table_info(categories)").fetchall()}
+    if "sort_order" not in category_cols:
+        conn.execute("ALTER TABLE categories ADD COLUMN sort_order INTEGER")
+    unordered = conn.execute("SELECT COUNT(*) c FROM categories WHERE sort_order IS NULL").fetchone()["c"]
+    if unordered:
+        # 지금까지의 등록 순서를 그대로 이어받는다 (이미 순서가 있는 것 뒤에 붙임)
+        start = conn.execute("SELECT COALESCE(MAX(sort_order), -1) m FROM categories").fetchone()["m"] + 1
+        rows = conn.execute(
+            "SELECT id FROM categories WHERE sort_order IS NULL ORDER BY created_at ASC, rowid ASC"
+        ).fetchall()
+        for i, row in enumerate(rows):
+            conn.execute("UPDATE categories SET sort_order = ? WHERE id = ?", (start + i, row["id"]))
+
     # ---- 셀러 연락처(전화번호): 인스타가 없는 셀러의 연락 수단 ----
     seller_cols = {row["name"] for row in conn.execute("PRAGMA table_info(sellers)").fetchall()}
     if "contact_phone" not in seller_cols:
@@ -676,7 +690,7 @@ def update_event_settings(payload: EventSettingsUpdate):
 @app.get("/api/categories")
 def list_categories():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM categories ORDER BY created_at ASC").fetchall()
+    rows = conn.execute("SELECT * FROM categories ORDER BY sort_order ASC, created_at ASC, rowid ASC").fetchall()
     conn.close()
     return [dict(row) for row in rows]
 
@@ -698,12 +712,32 @@ def create_category(payload: CategoryCreate):
         conn.close()
         raise HTTPException(status_code=400, detail="이미 있는 카테고리예요")
     cat_id = str(uuid.uuid4())[:8]
+    next_order = conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 n FROM categories").fetchone()["n"]
     conn.execute(
-        "INSERT INTO categories (id, name, icon) VALUES (?, ?, ?)", (cat_id, name, icon)
+        "INSERT INTO categories (id, name, icon, sort_order) VALUES (?, ?, ?, ?)", (cat_id, name, icon, next_order)
     )
     conn.commit()
     conn.close()
     return {"id": cat_id, "name": name, "icon": icon}
+
+
+class CategoryOrder(BaseModel):
+    ids: list[str]
+
+
+@app.put("/api/admin/categories/order")
+def reorder_categories(payload: CategoryOrder):
+    conn = get_db()
+    current = {row["id"] for row in conn.execute("SELECT id FROM categories").fetchall()}
+    if len(payload.ids) != len(set(payload.ids)) or set(payload.ids) != current:
+        conn.close()
+        # 다른 창에서 추가·삭제된 경우 등: 화면을 새로 불러오게 한다
+        raise HTTPException(status_code=409, detail="카테고리 목록이 바뀌었어요. 새로고침 후 다시 시도해주세요")
+    for i, cat_id in enumerate(payload.ids):
+        conn.execute("UPDATE categories SET sort_order = ? WHERE id = ?", (i, cat_id))
+    conn.commit()
+    conn.close()
+    return {"message": "순서를 저장했어요"}
 
 
 @app.delete("/api/admin/categories/{category_id}")

@@ -1652,3 +1652,42 @@ body.ai-busy { overflow: hidden; }
 }
 .storage-note b { color: var(--ink); font-weight: 700; }
 .toast { max-width: calc(100% - 48px); width: max-content; text-align: center; word-break: keep-all; line-height: 1.5; }
+
+/* 관리자: 카테고리 목록 + 끌어서 순서 바꾸기 */
+.category-order-hint { margin: -4px 0 10px; font-size: 12px; color: var(--muted); }
+.category-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 10px 6px 10px 14px;
+  background: #fff;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  position: relative;
+}
+.category-row-icon { font-size: 22px; }
+.category-row-name { flex: 1; font-size: 14px; font-weight: 600; }
+.category-row-note { font-size: 11px; color: var(--muted); }
+.category-row-delete { width: auto; padding: 6px 10px; font-size: 12px; color: var(--danger); border-color: var(--danger); }
+.drag-handle {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;   /* 손잡이에서는 스크롤 대신 끌기 */
+  user-select: none;
+  -webkit-user-select: none;
+}
+#category-list.is-sorting { user-select: none; -webkit-user-select: none; }
+#category-list.is-sorting .drag-handle { cursor: grabbing; }
+.category-row.dragging {
+  z-index: 2;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  border-color: var(--ink);
+}
