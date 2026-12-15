@@ -1854,3 +1854,4 @@ body.ai-busy { overflow: hidden; }
 
 /* 셀러 내 상품: 조회·찜 수 (셀러에게만 보임) */
 .item-stats { margin: 3px 0 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; }
+.preview-banner span { opacity: 0.75; font-size: 11px; }
