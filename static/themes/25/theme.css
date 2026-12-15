@@ -854,3 +854,7 @@ select,
 .place-card .place-hint { font-family: var(--serif); font-style: italic; font-size: 13px; }
 .map-sheet-title { font-family: var(--serif-ko); font-weight: 700; }
 .map-sheet-btn { font-family: var(--serif-ko); font-weight: 400; }
+
+.like-btn.detail-like { color: var(--ink); }
+.like-btn.detail-like.liked { color: var(--brand); }
+.like-btn .like-count { font-family: var(--serif); font-weight: 600; font-size: 13px; }
