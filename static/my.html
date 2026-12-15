@@ -57,7 +57,7 @@
 <body>
 <div class="app">
   <div class="top-nav">
-    <a href="/" class="back">←</a>
+    <a href="/" class="to-customer" aria-label="손님 화면으로 가기">🏠 손님 화면</a>
     <h2 class="page-title" id="my-title">내 상품</h2>
   </div>
 
@@ -365,7 +365,7 @@ function categoryIcon(name) {
   return found ? found.icon : '';
 }
 
-/** 손님에게 보이는 판매글을 새 탭에서 미리보기 (조회수에 안 잡히고 버튼은 눌리지 않음) */
+/** 손님에게 보이는 판매글 미리보기 (같은 탭, 닫으면 돌아옴 · 조회수에 안 잡히고 버튼은 눌리지 않음) */
 function previewUrl(item) {
   return `/feed?item=${encodeURIComponent(item.id)}&preview=1`;
 }
@@ -374,11 +374,11 @@ function renderItemCard(item) {
   return `
     <div class="item-manage-card" id="card-${item.id}">
       <div class="item-manage-row">
-        <a class="item-preview-link" href="${previewUrl(item)}" target="_blank" rel="noopener" aria-label="${escapeHtml(item.title)} 판매글 미리보기">
+        <a class="item-preview-link" href="${previewUrl(item)}" aria-label="${escapeHtml(item.title)} 판매글 미리보기">
           <img class="item-thumb" src="${imgSrc(item.image_path, 'thumb')}" alt="" loading="lazy" decoding="async" />
         </a>
         <div style="flex:1; min-width:0;">
-          <p style="margin:0; font-weight:600; font-size:13px;"><a class="item-preview-link item-preview-title" href="${previewUrl(item)}" target="_blank" rel="noopener">${escapeHtml(item.title)} <span class="item-preview-hint">미리보기 ↗</span></a></p>
+          <p style="margin:0; font-weight:600; font-size:13px;"><a class="item-preview-link item-preview-title" href="${previewUrl(item)}">${escapeHtml(item.title)} <span class="item-preview-hint">미리보기 ›</span></a></p>
           <p style="margin:3px 0 0; font-size:12px; color:var(--muted);">${saleInfoHtml(item)}</p>
           <p class="item-stats">👀 조회 ${item.views || 0} · ♥ ${item.likes || 0}</p>
         </div>
