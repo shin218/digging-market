@@ -1855,3 +1855,36 @@ body.ai-busy { overflow: hidden; }
 /* 셀러 내 상품: 조회·찜 수 (셀러에게만 보임) */
 .item-stats { margin: 3px 0 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; }
 .preview-banner span { opacity: 0.75; font-size: 11px; }
+
+/* 셀러 화면 상단: 손님 화면으로 가는 글자 버튼 */
+.top-nav .to-customer {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 손님 화면: 셀러 화면으로 돌아가는 떠 있는 버튼 */
+.seller-return {
+  position: fixed;
+  left: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--ink);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.seller-return-go { padding: 10px 6px 10px 14px; color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; }
+.seller-return-forget {
+  width: 32px;
+  height: 36px;
+  padding: 0 10px 0 4px;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 16px;
+  cursor: pointer;
+}

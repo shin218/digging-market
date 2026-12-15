@@ -1,3 +1,10 @@
+// 셀러 화면을 연 브라우저에 셀러 화면 주소를 기억해 둔다 → 손님 화면에서 "셀러 화면으로" 버튼으로 돌아올 수 있게
+(function rememberSellerLink() {
+  const token = new URLSearchParams(location.search).get('token');
+  if (!token) return;
+  try { localStorage.setItem('dm_seller_link', `/sell?token=${encodeURIComponent(token)}`); } catch (e) {}
+})();
+
 /*
  * 셀러 화면 공통 탭: 상품 등록(/sell) · 내 상품(/my?tab=items) · 문의 관리(/my?tab=inquiries)
  * - 내 상품 탭에는 등록한 상품 수, 문의 관리 탭에는 답을 기다리는 문의 수(숨긴 문의 제외)를 표시한다
