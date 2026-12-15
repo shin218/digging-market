@@ -19,3 +19,9 @@ def test_get_does_not_count_and_view_counts(client, seller):
 
 def test_view_unknown_item_is_404(client):
     assert client.post("/api/items/nope/view").status_code == 404
+
+
+def test_likes_never_go_below_zero(client, seller):
+    item_id = make_item(client, seller).json()["id"]
+    assert client.post(f"/api/items/{item_id}/like", json={"liked": False}).json() == {"likes": 0}
+    assert client.post(f"/api/items/{item_id}/like", json={"liked": True}).json() == {"likes": 1}

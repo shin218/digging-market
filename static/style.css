@@ -1832,3 +1832,25 @@ body.ai-busy { overflow: hidden; }
 .is-preview #detail-contact,
 .is-preview #detail-inquiry,
 .is-preview .like-btn { pointer-events: none; }
+
+/* 찜 버튼: 찜이 1개 이상이면 하트 옆에 숫자 (알약 모양) */
+.like-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+.like-btn .like-count { font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums lining-nums; }
+.like-btn.has-count,
+.item-card .like-btn.has-count { width: auto; min-width: 40px; padding: 0 10px; border-radius: 999px; }
+
+/* 상세 사진 오른쪽 위 찜 버튼 */
+.like-btn.detail-like {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  height: 38px;
+  min-width: 38px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+.like-btn.detail-like.has-count { padding: 0 12px; }
+
+/* 셀러 내 상품: 조회·찜 수 (셀러에게만 보임) */
+.item-stats { margin: 3px 0 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; }

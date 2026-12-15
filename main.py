@@ -1243,7 +1243,7 @@ def count_item_view(item_id: str):
 def toggle_like(item_id: str, payload: LikeToggle):
     conn = get_db()
     delta = 1 if payload.liked else -1
-    conn.execute("UPDATE items SET likes = likes + ? WHERE id = ?", (delta, item_id))
+    conn.execute("UPDATE items SET likes = MAX(likes + ?, 0) WHERE id = ?", (delta, item_id))  # 0 아래로는 안 내려감
     conn.commit()
     row = conn.execute("SELECT likes FROM items WHERE id = ?", (item_id,)).fetchone()
     conn.close()
