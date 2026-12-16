@@ -230,6 +230,13 @@ function sellerBoothText(item) {
     .filter(Boolean).join(' · ');
 }
 
+/** 상세 화면 셀러 줄: 셀러 이름 / 부스를 따로 감싼다 (26일은 스티커 태그, 25일은 '이름 · 부스' 글자) */
+function detailSellerHtml(item) {
+  return [item.seller_name ? `<span class="seller-tag">${escapeHtml(item.seller_name)}</span>` : '',
+          item.booth_number ? `<span class="booth-tag">${boothLabel(item.booth_number)}</span>` : '']
+    .filter(Boolean).join('');
+}
+
 function won(n) {
   return `${Number(n).toLocaleString('ko-KR')}원`;
 }
@@ -732,9 +739,7 @@ function openDetail(itemId) {
       <h3>${escapeHtml(item.title)}</h3>
       ${item.sale_type === 'auction' ? '<span class="auction-badge">경매</span>' : ''}
     </div>
-    <p class="detail-seller">
-      ${sellerBoothText(item)}
-    </p>
+    <p class="detail-seller">${detailSellerHtml(item)}</p>
     ${item.description ? `<p class="detail-desc">${escapeHtml(item.description)}</p>` : ''}
     <div id="detail-body"></div>
     <div id="detail-contact"></div>

@@ -2074,3 +2074,6 @@ body.ai-busy { overflow: hidden; }
   border-left: 1px dashed var(--border);
 }
 .showcase-card { position: relative; }
+
+/* 상세 셀러 줄: 기본은 '이름 · 부스' 글자 (테마에서 태그 모양으로 바꿀 수 있음) */
+.detail-seller .seller-tag + .booth-tag::before { content: ' · '; }
