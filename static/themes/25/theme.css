@@ -858,3 +858,6 @@ select,
 .like-btn.detail-like { color: var(--ink); }
 .like-btn.detail-like.liked { color: var(--brand); }
 .like-btn .like-count { font-family: var(--serif); font-weight: 600; font-size: 13px; }
+
+.showcase-seller { font-family: var(--serif-ko); color: #f3e9dc; }
+.showcase-card.group-start:not(:first-child)::before { border-left-color: rgba(243, 233, 220, 0.35); }

@@ -2045,3 +2045,32 @@ body.ai-busy { overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 .zoom-counter[hidden] { display: none; }
+
+/* 진열대: 셀러별 묶음 — 묶음 첫 카드 위에 셀러 이름표, 묶음 사이 간격 */
+.showcase-seller {
+  display: block;
+  height: 30px;
+  margin-bottom: 4px;
+  overflow: hidden;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.showcase-seller b,
+.showcase-seller small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.showcase-seller b { font-size: 12px; font-weight: 700; }
+.showcase-seller small { font-size: 10px; opacity: 0.7; }
+.showcase-card.group-start:not(:first-child) { margin-left: 14px; }
+.showcase-card.group-start:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: 26px;
+  bottom: 30px;
+  border-left: 1px dashed var(--border);
+}
+.showcase-card { position: relative; }

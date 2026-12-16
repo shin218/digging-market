@@ -847,3 +847,6 @@ select,
 .like-btn.detail-like { background: #fff; border: var(--line); box-shadow: var(--pop-sm); color: var(--ink); }
 .like-btn.detail-like.liked { background: var(--brand); color: #fff; }
 .like-btn .like-count { font-family: var(--round); font-weight: 400; font-size: 13px; }
+
+.showcase-seller { font-family: var(--round); color: var(--brand); }
+.showcase-seller b { font-weight: 400; font-size: 13px; }

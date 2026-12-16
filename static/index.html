@@ -102,14 +102,23 @@ function imgSrc(path, size) {
 }
 
 const SHOWCASE_STAMP = { reserved: '예약중', sold_out: '판매완료' };
-const SHOWCASE_LIMIT = 10;       // 진열대에 올릴 최대 개수
+const SHOWCASE_LIMIT = 24;       // 진열대에 올릴 최대 개수
 const SHOWCASE_LIKE_WEIGHT = 3; // 찜 1개 = 조회 3회로 계산
+const SHOWCASE_PER_SELLER_MIN = 2;  // 셀러당 진열 개수: 셀러가 많으면 2개,
+const SHOWCASE_PER_SELLER_MAX = 3;  //   적으면 3개까지 (SHOWCASE_LIMIT ÷ 셀러 수)
 
-function showcaseCardHtml(item, clone) {
+/** 셀러 묶음의 첫 카드에 붙는 이름표: 1줄 셀러 이름, 2줄 부스 (카드가 좁아 두 줄로 나눔) */
+function showcaseSellerHtml(item) {
+  const booth = String(item.booth_number || '').trim();
+  return `<b>${escapeAttr(item.seller_name || '')}</b>${booth ? `<small>${escapeAttr(booth.replace(/번$/, ''))}번 부스</small>` : ''}`;
+}
+
+function showcaseCardHtml(item, clone, groupStart) {
   const price = Number(item.sale_type === 'auction' ? (item.current_price || item.price) : item.price).toLocaleString();
   const stamp = SHOWCASE_STAMP[item.status];
   return `
-    <a class="showcase-card${stamp ? ' is-closed' : ''}" href="/feed?item=${encodeURIComponent(item.id)}"${clone ? ' aria-hidden="true" tabindex="-1"' : ''}>
+    <a class="showcase-card${stamp ? ' is-closed' : ''}${groupStart ? ' group-start' : ''}" href="/feed?item=${encodeURIComponent(item.id)}"${clone ? ' aria-hidden="true" tabindex="-1"' : ''}>
+      ${groupStart ? `<span class="showcase-seller">${showcaseSellerHtml(item)}</span>` : '<span class="showcase-seller is-empty" aria-hidden="true"></span>'}
       <span class="showcase-photo"><img src="${escapeAttr(imgSrc(item.image_path, 'thumb'))}" alt="${clone ? '' : escapeAttr(item.title)}" decoding="async" />${stamp ? `<span class="showcase-stamp">${stamp}</span>` : ''}${item.likes > 0 ? `<span class="showcase-likes" aria-label="찜 ${item.likes}개">♥ ${item.likes}</span>` : ''}</span>
       <span class="showcase-title">${item.sale_type === 'auction' ? '<em>경매</em>' : ''}${escapeAttr(item.title)}</span>
       <span class="showcase-price">${price}원</span>
@@ -192,26 +201,46 @@ async function loadShowcase() {
   const section = document.getElementById('showcase');
   const track = document.getElementById('showcase-track');
   try {
-    // 인기순 상위 SHOWCASE_LIMIT개만 진열한다. 찜이 조회보다 강한 신호라 가중치를 더 준다.
-    // 판매중을 먼저 채우고, 자리가 남으면 예약중·판매완료(도장)로 채운다.
-    // 점수가 같으면 API 순서(최신 등록순)를 유지한다 — 행사 초반 모두 0점일 때는 최신순이 된다.
+    // 셀러별로 묶어서 보여준다 (부스를 차례로 둘러보는 느낌).
+    // - 셀러당 개수: SHOWCASE_LIMIT ÷ 셀러 수를 2~3개 사이로 맞춤 (셀러 12명 → 2개, 5명 → 3개)
+    //   상품이 적은 셀러는 있는 만큼만, 남는 자리를 다른 셀러에게 넘기지 않는다 (쏠림 방지)
+    // - 셀러 안에서 고르는 기준: 판매중 우선 → 인기 점수(찜×3 + 조회) → 최신 등록순
+    // - 셀러끼리 순서: 방문할 때마다 무작위 (특정 셀러가 늘 맨 앞에 서지 않게)
     const res = await fetch('/api/items?status=available,reserved,sold_out');
     const all = await res.json();
     if (!all.length) return;
     const score = i => (i.likes || 0) * SHOWCASE_LIKE_WEIGHT + (i.views || 0);
-    const byPopularity = list => list.slice().sort((a, b) => score(b) - score(a));
-    const items = [
-      ...byPopularity(all.filter(i => i.status === 'available')),
-      ...byPopularity(all.filter(i => i.status !== 'available')),
-    ].slice(0, SHOWCASE_LIMIT);
+    const rank = i => (i.status === 'available' ? 0 : 1);
+    const bySeller = new Map();  // API 순서(최신 등록순)를 유지한 채 셀러별로 모은다
+    all.forEach(i => {
+      const key = `${i.seller_name || ''}|${i.booth_number || ''}`;
+      if (!bySeller.has(key)) bySeller.set(key, []);
+      bySeller.get(key).push(i);
+    });
+    const perSeller = Math.min(SHOWCASE_PER_SELLER_MAX,
+      Math.max(SHOWCASE_PER_SELLER_MIN, Math.floor(SHOWCASE_LIMIT / bySeller.size)));
+    const groups = [...bySeller.values()].map(list =>
+      list.slice().sort((a, b) => rank(a) - rank(b) || score(b) - score(a)).slice(0, perSeller));
+    for (let k = groups.length - 1; k > 0; k--) {  // 셀러 순서 무작위
+      const j = Math.floor(Math.random() * (k + 1));
+      [groups[k], groups[j]] = [groups[j], groups[k]];
+    }
+    const items = [];
+    const groupStarts = new Set();
+    for (const g of groups) {
+      if (items.length + g.length > SHOWCASE_LIMIT) break;
+      groupStarts.add(g[0].id);
+      items.push(...g);
+    }
+    const card = (i, clone) => showcaseCardHtml(i, clone, groupStarts.has(i.id));
 
     if (items.length < 4) {
       // 몇 개 안 되면 같은 물건이 반복돼 보이니 흘리지 않고 나란히 놓는다
       track.classList.add('is-static');
-      track.innerHTML = items.map(i => showcaseCardHtml(i, false)).join('');
+      track.innerHTML = items.map(i => card(i, false)).join('');
     } else {
       // 같은 목록을 두 번 이어 붙여서 끝없이 이어지게 한다 (두 번째 묶음은 화면낭독기에서 숨김)
-      track.innerHTML = items.map(i => showcaseCardHtml(i, false)).join('') + items.map(i => showcaseCardHtml(i, true)).join('');
+      track.innerHTML = items.map(i => card(i, false)).join('') + items.map(i => card(i, true)).join('');
     }
     section.hidden = false;
     if (items.length >= 4) startShowcaseFlow(track.parentElement, track, items.length);
