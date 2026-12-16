@@ -556,6 +556,27 @@ def finalize_expired_auctions() -> int:
 # ---------------------------------------------------------------------------
 
 
+AI_IMAGE_SIDE = 1024  # AI 분석용 사진 긴 변 (1024px ≈ 사진 한 장 1,400 토큰, 2560px의 약 1/3)
+
+
+def shrink_for_ai(data: bytes) -> Optional[bytes]:
+    """AI 분석용으로 긴 변 AI_IMAGE_SIDE px JPEG로 줄인다. 못 읽는 형식이면 None (받은 그대로 보냄)."""
+    try:
+        from PIL import Image, ImageOps
+        import io as _io
+        with Image.open(_io.BytesIO(data)) as img:
+            img.draft("RGB", (AI_IMAGE_SIDE, AI_IMAGE_SIDE))
+            img = ImageOps.exif_transpose(img)
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+            img.thumbnail((AI_IMAGE_SIDE, AI_IMAGE_SIDE), Image.LANCZOS)
+            out = _io.BytesIO()
+            img.save(out, "JPEG", quality=85)
+            return out.getvalue()
+    except Exception:
+        return None
+
+
 def analyze_image_with_ai(image_bytes: bytes, filename: str) -> dict:
     """
     이미지를 분석해 카테고리/제목/설명 초안을 생성한다.
@@ -569,10 +590,13 @@ def analyze_image_with_ai(image_bytes: bytes, filename: str) -> dict:
             import anthropic
 
             client = anthropic.Anthropic(api_key=api_key)
+            # AI에는 작은 사진이면 충분하다: 큰 사진은 토큰(비용)만 늘고 상품명·설명 품질은 거의 같다
+            small = shrink_for_ai(image_bytes)
+            if small is not None:
+                image_bytes, media_type = small, "image/jpeg"
+            else:
+                media_type = "image/png" if filename.lower().endswith(".png") else "image/jpeg"
             b64_image = base64.b64encode(image_bytes).decode("utf-8")
-            media_type = "image/jpeg"
-            if filename.lower().endswith(".png"):
-                media_type = "image/png"
 
             conn = get_db()
             category_names = [

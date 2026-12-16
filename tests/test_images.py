@@ -118,3 +118,40 @@ def test_too_big_upload_is_rejected(client, seller, monkeypatch):
     files = {"image": ("big.jpg", io.BytesIO(b"\xff\xd8" + b"0" * 5000), "image/jpeg")}
     res = client.post("/api/items", data=data, files=files)
     assert res.status_code == 413
+
+
+def test_ai_image_is_shrunk_to_1024():
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 4000), (10, 20, 30)).save(buf, "JPEG")
+    small = main.shrink_for_ai(buf.getvalue())
+    with Image.open(io.BytesIO(small)) as img:
+        assert max(img.size) == main.AI_IMAGE_SIDE
+    assert main.shrink_for_ai(b"not an image") is None
+
+
+def test_ai_receives_small_image(client, monkeypatch):
+    sent = {}
+
+    class FakeMessages:
+        def create(self, **kw):
+            img = kw["messages"][0]["content"][0]["source"]
+            sent["media_type"] = img["media_type"]
+            sent["bytes"] = __import__("base64").b64decode(img["data"])
+            class R:  # noqa: D401
+                content = [type("T", (), {"text": '{"category":"LP","title":"t","description":"d"}'})()]
+            return R()
+
+    class FakeClient:
+        def __init__(self, **kw):
+            self.messages = FakeMessages()
+
+    import anthropic
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(anthropic, "Anthropic", FakeClient)
+    buf = io.BytesIO()
+    Image.new("RGB", (2560, 1920), (200, 10, 10)).save(buf, "JPEG")
+    res = client.post("/api/analyze", files={"image": ("p.jpg", buf.getvalue(), "image/jpeg")})
+    assert res.status_code == 200
+    with Image.open(io.BytesIO(sent["bytes"])) as img:
+        assert img.size == (1024, 768)
+    assert sent["media_type"] == "image/jpeg"
