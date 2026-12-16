@@ -288,6 +288,9 @@ def init_db():
     for col, ddl in ITEM_SALE_COLUMNS.items():
         if col not in existing_cols:
             conn.execute(f"ALTER TABLE items ADD COLUMN {col} {ddl}")
+    # 상품 사진 여러 장 (JSON 배열, 첫 장이 대표 = image_path). 예전 상품은 비어 있고 image_path 한 장만 있다
+    if "images" not in existing_cols:
+        conn.execute("ALTER TABLE items ADD COLUMN images TEXT")
 
     # 입찰 기록은 insert-only (수정/취소 없음)
     conn.execute(
@@ -446,6 +449,16 @@ def can_buy_now(item: dict, now: datetime) -> bool:
 PRIVATE_ITEM_FIELDS = ("seller_token", "highest_bid_id", "version")
 
 
+def item_image_paths(item) -> list:
+    """상품 사진 목록 (대표 사진이 첫 번째). 예전 상품은 image_path 한 장."""
+    try:
+        paths = json.loads(item.get("images") or "[]")
+    except (TypeError, ValueError):
+        paths = []
+    paths = [p for p in paths if isinstance(p, str) and p]
+    return paths or ([item["image_path"]] if item.get("image_path") else [])
+
+
 def public_item(row, now: Optional[datetime] = None) -> dict:
     """
     외부에 내보내는 상품 응답.
@@ -460,6 +473,7 @@ def public_item(row, now: Optional[datetime] = None) -> dict:
         item["auction_open"] = is_auction_open(item, now)
     else:
         item["display_price"] = item["price"]
+    item["images"] = item_image_paths(item)
     for field in PRIVATE_ITEM_FIELDS:
         item.pop(field, None)
     return item
@@ -1104,7 +1118,8 @@ async def create_item(
     title: str = Form(...),
     description: str = Form(""),
     price: int = Form(...),
-    image: UploadFile = File(...),
+    images: Optional[list[UploadFile]] = File(None),  # 사진 여러 장 (보낸 순서 = 보여줄 순서, 첫 장이 대표)
+    image: Optional[UploadFile] = File(None),         # 예전 화면 호환: 사진 한 장
     sale_type: str = Form("fixed"),  # fixed | auction
     buy_now_price: Optional[int] = Form(None),  # 경매일 때만, 선택
     auction_minutes: Optional[int] = Form(None),  # 경매일 때만, 필수
@@ -1140,24 +1155,47 @@ async def create_item(
     contact_link = seller["contact_link"]
 
     item_id = str(uuid.uuid4())[:8]
-    ext = Path(image.filename or "jpg").suffix or ".jpg"
-    image_filename = f"{item_id}{ext}"
-    image_path = UPLOAD_DIR / image_filename
+    uploads = [f for f in (images or []) if f is not None] or ([image] if image is not None else [])
+    if not uploads:
+        raise HTTPException(status_code=400, detail="사진을 1장 이상 올려주세요")
+    if len(uploads) > MAX_PHOTOS:
+        raise HTTPException(status_code=400, detail=f"사진은 최대 {MAX_PHOTOS}장까지 올릴 수 있어요")
 
-    contents = await image.read()
-    with open(image_path, "wb") as f:
-        f.write(contents)
+    # 먼저 전부 읽고 크기를 확인한 뒤 저장한다 (중간에 실패하면 아무것도 남기지 않음)
+    raw = []
+    for upload in uploads:
+        contents = await upload.read()
+        if len(contents) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail=f"사진이 너무 커요 (장당 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 이하로 올려주세요)")
+        raw.append((upload.filename, contents))
+
+    saved_names = []
+    for n, (original_name, contents) in enumerate(raw):
+        base = item_id if n == 0 else f"{item_id}-{n}"
+        # 원본 대신 '확대용 고화질'(긴 변 MASTER_SIDE px JPEG)로 줄여서 보관한다 → 사진 한 장 ~1MB.
+        # 줄이지 못하는 형식이면 받은 그대로 저장한다.
+        master = make_master_jpeg(contents)
+        if master is not None:
+            filename, contents = f"{base}.jpg", master
+        else:
+            filename = f"{base}{Path(original_name or 'jpg').suffix or '.jpg'}"
+        with open(UPLOAD_DIR / filename, "wb") as f:
+            f.write(contents)
+        saved_names.append(filename)
+    image_filename = saved_names[0]
+    image_paths = [f"/uploads/{name}" for name in saved_names]
     # 응답을 보낸 뒤 줄인 사진을 미리 만들어 둔다 → 첫 손님도 만드는 시간을 기다리지 않음
     if background_tasks is not None:
-        background_tasks.add_task(prepare_resized_images, image_filename)
+        for name in saved_names:
+            background_tasks.add_task(prepare_resized_images, name)
 
     conn = get_db()
     conn.execute(
         """
         INSERT INTO items
         (id, seller_token, seller_name, booth_number, category, title, description, price, image_path, contact_link,
-         sale_type, buy_now_price, auction_end_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         sale_type, buy_now_price, auction_end_at, images)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             item_id,
@@ -1173,6 +1211,7 @@ async def create_item(
             sale_type,
             buy_now_price,
             auction_end_at,
+            json.dumps(image_paths),
         ),
     )
     conn.commit()
@@ -1346,8 +1385,9 @@ def delete_item(item_id: str, token: str):
         tx.execute("DELETE FROM bids WHERE item_id = ?", (item_id,))
         tx.execute("DELETE FROM orders WHERE item_id = ?", (item_id,))
         tx.execute("DELETE FROM items WHERE id = ?", (item_id,))
-    # 업로드된 이미지 파일(원본 + 줄인 사진)도 같이 정리
-    remove_image_files(item["image_path"])
+    # 업로드된 이미지 파일(모든 사진 + 줄인 사진)도 같이 정리
+    for path in item_image_paths(dict(item)):
+        remove_image_files(path)
     return {"message": "삭제되었습니다"}
 
 
@@ -1672,9 +1712,33 @@ def get_stats():
 #   /img/{size}/{파일명} 으로 요청하면 처음 한 번 줄여서 uploads/resized/에 저장해 두고 그 파일을 준다.
 #   줄이지 못하는 형식이면 원본을 그대로 준다.
 # ---------------------------------------------------------------------------
-IMAGE_SIZES = {"thumb": 600, "large": 1200}  # 긴 변 기준 px (모바일 2열 목록 / 상세 화면, 고해상도 화면 감안)
+IMAGE_SIZES = {"thumb": 600, "large": 1200, "zoom": 2560}  # 긴 변 기준 px (목록 / 상세 / 확대 보기)
+MASTER_SIDE = IMAGE_SIZES["zoom"]       # 업로드 사진은 이 크기로 줄여서 보관 (원본은 남기지 않음)
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024     # 장당. 프로RAW 같은 초대형 파일 방지
+MAX_PHOTOS = 5                          # 상품당 사진 수
 RESIZED_DIR = UPLOAD_DIR / "resized"
 SAFE_IMAGE_NAME = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$")
+
+
+def make_master_jpeg(data: bytes) -> Optional[bytes]:
+    """업로드 사진을 긴 변 MASTER_SIDE px JPEG로 줄인다 (회전 정보 반영). 못 읽는 형식이면 None."""
+    try:
+        from PIL import Image, ImageOps
+        import io as _io
+    except ImportError:
+        return None
+    try:
+        with Image.open(_io.BytesIO(data)) as img:
+            img.draft("RGB", (MASTER_SIDE, MASTER_SIDE))
+            img = ImageOps.exif_transpose(img)
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+            img.thumbnail((MASTER_SIDE, MASTER_SIDE), Image.LANCZOS)
+            out = _io.BytesIO()
+            img.save(out, "JPEG", quality=88, optimize=False, progressive=True)
+            return out.getvalue()
+    except Exception:
+        return None
 
 
 def resized_path(size: str, filename: str) -> Path:
@@ -1705,9 +1769,20 @@ def make_resized(src: Path, dest: Path, max_side: int) -> bool:
 def prepare_resized_images(filename: str) -> None:
     src = UPLOAD_DIR / filename
     for size, max_side in IMAGE_SIZES.items():
+        if size == "zoom":
+            continue  # 확대용은 보관 사진을 그대로 쓴다
         dest = resized_path(size, filename)
         if src.is_file() and not dest.is_file():
             make_resized(src, dest, max_side)
+
+
+def _fits(src: Path, max_side: int) -> bool:
+    try:
+        from PIL import Image
+        with Image.open(src) as img:
+            return max(img.size) <= max_side and img.format in ("JPEG", "WEBP", "PNG")
+    except Exception:
+        return False
 
 
 @app.get("/img/{size}/{filename}")
@@ -1717,6 +1792,8 @@ def resized_image(size: str, filename: str):
     src = UPLOAD_DIR / filename
     if not src.is_file():
         raise HTTPException(status_code=404, detail="Not Found")
+    if size == "zoom" and _fits(src, IMAGE_SIZES["zoom"]):
+        return FileResponse(src)  # 이미 확대용 크기로 보관된 사진이면 그대로 (중복 저장 안 함)
     dest = resized_path(size, filename)
     if dest.is_file() or make_resized(src, dest, IMAGE_SIZES[size]):
         return FileResponse(dest, media_type="image/webp")

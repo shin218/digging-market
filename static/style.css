@@ -1888,3 +1888,160 @@ body.ai-busy { overflow: hidden; }
   font-size: 16px;
   cursor: pointer;
 }
+
+/* 상세 사진: 눌러서 크게 보기 */
+.detail-image[role="button"] { cursor: zoom-in; }
+.zoom-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 2;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+/* 사진 확대 보기 (전체 화면) */
+.zoom-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #000;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.zoom-viewer[hidden] { display: none; }
+.zoom-viewer.open { opacity: 1; }
+.zoom-img {
+  max-width: 100vw;
+  max-height: 100vh;
+  object-fit: contain;
+  transform-origin: center center;
+  will-change: transform;
+  -webkit-user-drag: none;
+}
+.zoom-close {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: 12px;
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+.zoom-status, .zoom-hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.zoom-status { top: calc(18px + env(safe-area-inset-top)); }
+.zoom-status[hidden] { display: none; }
+.zoom-hint { bottom: calc(22px + env(safe-area-inset-bottom)); transition: opacity 0.3s; }
+.zoom-hint.gone { opacity: 0; }
+
+/* 셀러 등록: 사진 여러 장 (첫 장이 대표, 끌어서 순서 바꾸기) */
+.photo-strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 0 0 6px;
+}
+.photo-strip[hidden] { display: none; }
+.photo-tile, .photo-add {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.photo-tile {
+  background: #fff;
+  border: 1px solid var(--border);
+  touch-action: none;   /* 사진 칸에서는 스크롤 대신 끌기 */
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.photo-tile img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.photo-tile.dragging { z-index: 2; cursor: grabbing; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25); border-color: var(--ink); }
+.photo-cover {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.photo-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 11px;
+  line-height: 22px;
+  cursor: pointer;
+}
+.photo-add {
+  border: 1.5px dashed var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 22px;
+  cursor: pointer;
+}
+.photo-hint { margin: 0 0 12px; }
+
+/* 상세: 사진 여러 장 넘겨보기 */
+.detail-gallery {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.detail-gallery::-webkit-scrollbar { display: none; }
+.detail-gallery .detail-image { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; }
+.gallery-dots { display: flex; justify-content: center; gap: 6px; margin: -6px 0 12px; }
+.gallery-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+.gallery-dots i.on { background: var(--ink); }
+
+.zoom-counter {
+  position: absolute;
+  top: calc(22px + env(safe-area-inset-top));
+  left: 16px;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.zoom-counter[hidden] { display: none; }
