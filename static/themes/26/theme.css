@@ -478,9 +478,10 @@ select,
 }
 
 .detail-seller {
-  font-family: var(--hand);
-  font-weight: 700;
-  font-size: 16px;
+  font-family: var(--round);  /* 손글씨(Gaegu)는 작은 글씨에서 잘 안 읽혀서 둥근 고딕(Jua)으로 */
+  font-weight: 400;
+  font-size: 15px;
+  letter-spacing: 0;
   color: var(--ink);
 }
 
@@ -693,9 +694,10 @@ select,
 }
 
 .inquiry-message {
-  font-family: var(--hand);
-  font-weight: 700;
-  font-size: 17px;
+  font-family: var(--round);  /* 손님이 쓴 긴 문장이라 손글씨(Gaegu) 대신 읽기 쉬운 둥근 고딕 */
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.6;
 }
 
 .inquiry-done-btn {
@@ -847,3 +849,20 @@ select,
 .like-btn.detail-like { background: #fff; border: var(--line); box-shadow: var(--pop-sm); color: var(--ink); }
 .like-btn.detail-like.liked { background: var(--brand); color: #fff; }
 .like-btn .like-count { font-family: var(--round); font-weight: 400; font-size: 13px; }
+
+.showcase-seller { font-family: var(--round); color: var(--brand); }
+.showcase-seller b { font-weight: 400; font-size: 13px; }
+
+/* 상세 셀러 줄: 스티커 태그 (셀러 이름은 흰 태그, 부스는 검은 태그) */
+.detail-seller { display: flex; flex-wrap: wrap; gap: 6px; }
+.detail-seller .seller-tag,
+.detail-seller .booth-tag {
+  display: inline-block;
+  padding: 3px 11px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  line-height: 1.3;
+}
+.detail-seller .seller-tag { background: #fff; color: var(--ink); }
+.detail-seller .booth-tag { background: var(--ink); color: #fff; }
+.detail-seller .seller-tag + .booth-tag::before { content: none; }

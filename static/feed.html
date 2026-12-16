@@ -56,6 +56,15 @@
 
 <div class="toast" id="toast"></div>
 
+<!-- 사진 확대 보기: 상세 사진을 누르면 전체 화면 (두 손가락 확대·끌기, 두 번 톡 확대, 아래로 쓸면 닫기) -->
+<div class="zoom-viewer" id="zoom-viewer" hidden role="dialog" aria-modal="true" aria-label="사진 확대 보기">
+  <img class="zoom-img" id="zoom-img" alt="" draggable="false" />
+  <button type="button" class="zoom-close" id="zoom-close" aria-label="닫기">✕</button>
+  <p class="zoom-status" id="zoom-status">고화질 불러오는 중…</p>
+  <p class="zoom-counter" id="zoom-counter" hidden></p>
+  <p class="zoom-hint" id="zoom-hint">두 손가락으로 벌려 확대 · 옆으로 넘기기 · 아래로 쓸어 닫기</p>
+</div>
+
 <script>
 const likedOnlyToggle = document.getElementById('liked-only-toggle');
 const myActivityToggle = document.getElementById('my-activity-toggle');
@@ -219,6 +228,13 @@ function imgSrc(path, size) {
 function sellerBoothText(item) {
   return [item.seller_name ? escapeHtml(item.seller_name) : '', item.booth_number ? boothLabel(item.booth_number) : '']
     .filter(Boolean).join(' · ');
+}
+
+/** 상세 화면 셀러 줄: 셀러 이름 / 부스를 따로 감싼다 (26일은 스티커 태그, 25일은 '이름 · 부스' 글자) */
+function detailSellerHtml(item) {
+  return [item.seller_name ? `<span class="seller-tag">${escapeHtml(item.seller_name)}</span>` : '',
+          item.booth_number ? `<span class="booth-tag">${boothLabel(item.booth_number)}</span>` : '']
+    .filter(Boolean).join('');
 }
 
 function won(n) {
@@ -710,7 +726,12 @@ function openDetail(itemId) {
   content.innerHTML = `
     ${isPreview ? '<p class="preview-banner">👀 미리보기 · 손님에게 이렇게 보여요<br><span>버튼은 눌리지 않아요 · 닫으면 내 상품으로 돌아가요</span></p>' : ''}
     <div class="detail-media">
-      <img class="detail-image" src="${escapeAttr(imgSrc(item.image_path, 'thumb'))}" alt="${escapeAttr(item.title)}" />
+      <div class="detail-gallery" id="detail-gallery">
+        ${itemImages(item).map((path, i, all) => `<img class="detail-image" data-index="${i}" src="${escapeAttr(imgSrc(path, 'thumb'))}"
+          alt="${escapeAttr(item.title)}${all.length > 1 ? ` (${i + 1}/${all.length})` : ''}" role="button" tabindex="0" title="눌러서 크게 보기" />`).join('')}
+      </div>
+      ${itemImages(item).length > 1 ? `<div class="gallery-dots" id="gallery-dots">${itemImages(item).map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div>` : ''}
+      <span class="zoom-badge" aria-hidden="true">⤢ 크게 보기${itemImages(item).length > 1 ? ` · 1/${itemImages(item).length}` : ''}</span>
       ${likeButtonHtml(item, 'detail-like')}
       <div class="stamp" id="detail-stamp" aria-hidden="true"></div>
     </div>
@@ -718,15 +739,13 @@ function openDetail(itemId) {
       <h3>${escapeHtml(item.title)}</h3>
       ${item.sale_type === 'auction' ? '<span class="auction-badge">경매</span>' : ''}
     </div>
-    <p class="detail-seller">
-      ${sellerBoothText(item)}
-    </p>
+    <p class="detail-seller">${detailSellerHtml(item)}</p>
     ${item.description ? `<p class="detail-desc">${escapeHtml(item.description)}</p>` : ''}
     <div id="detail-body"></div>
     <div id="detail-contact"></div>
     <div id="detail-inquiry"></div>
   `;
-  upgradeDetailImage(content.querySelector('.detail-image'), item.image_path);
+  setupDetailGallery(content, item);
   bindLikeButtons();
   renderInquirySection(item);
   content.scrollTop = 0;
@@ -1021,6 +1040,209 @@ function stopPolling() {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
 }
+
+/** 상품 사진 목록 (대표가 첫 번째). 예전 상품은 사진 한 장 */
+function itemImages(item) {
+  return (item.images && item.images.length) ? item.images : [item.image_path];
+}
+
+/** 상세 사진: 여러 장이면 옆으로 넘겨 보고(점으로 위치 표시), 누르면 확대 보기 */
+function setupDetailGallery(content, item) {
+  const paths = itemImages(item);
+  const gallery = content.querySelector('.detail-gallery');
+  const imgs = [...gallery.querySelectorAll('.detail-image')];
+  imgs.forEach((img, i) => {
+    upgradeDetailImage(img, paths[i]);
+    img.addEventListener('click', () => openZoom(paths, i, imgs));
+    img.addEventListener('keydown', e => { if (e.key === 'Enter') openZoom(paths, i, imgs); });
+  });
+  if (paths.length < 2) return;
+  const dots = [...content.querySelectorAll('#gallery-dots i')];
+  const badge = content.querySelector('.zoom-badge');
+  gallery.addEventListener('scroll', () => {
+    const i = Math.round(gallery.scrollLeft / gallery.clientWidth);
+    dots.forEach((d, k) => d.classList.toggle('on', k === i));
+    badge.textContent = `⤢ 크게 보기 · ${i + 1}/${paths.length}`;
+  }, { passive: true });
+}
+
+// ---------------- 사진 확대 보기 ----------------
+// 브라우저 기본 확대(페이지 전체 확대)는 상세 창 안에서 어색해서, 사진만 따로 전체 화면으로 띄워 직접 처리한다.
+const zoom = { scale: 1, tx: 0, ty: 0, pointers: new Map(), pinch: null, pan: null, lastTap: 0 };
+const ZOOM_MAX = 5, ZOOM_DOUBLE_TAP = 2.5;
+
+let zoomList = { paths: [], index: 0, imgs: [] };
+
+function openZoom(paths, index, detailImgs) {
+  zoomList = { paths, index, imgs: detailImgs || [] };
+  const viewer = document.getElementById('zoom-viewer');
+  viewer.hidden = false;
+  requestAnimationFrame(() => viewer.classList.add('open'));
+  showZoomImage(index);
+  dmTrack('photo_zoomed', {});
+}
+
+/** 확대 보기에서 index번째 사진을 띄운다 (이미 받은 상세 사진으로 바로 → 고화질로 교체) */
+function showZoomImage(index) {
+  const { paths, imgs } = zoomList;
+  zoomList.index = index;
+  const viewer = document.getElementById('zoom-viewer');
+  const img = document.getElementById('zoom-img');
+  const status = document.getElementById('zoom-status');
+  const counter = document.getElementById('zoom-counter');
+  const path = paths[index];
+  const shown = imgs[index];
+  img.src = shown ? (shown.currentSrc || shown.src) : imgSrc(path, 'large');
+  img.alt = shown ? shown.alt : '';
+  counter.hidden = paths.length < 2;
+  counter.textContent = `${index + 1} / ${paths.length}`;
+  resetZoom();
+  const hi = imgSrc(path, 'zoom');
+  if (hi && hi !== img.getAttribute('src')) {
+    status.hidden = false;
+    const loader = new Image();
+    loader.onload = () => { if (!viewer.hidden && zoomList.index === index) { img.src = hi; status.hidden = true; } };
+    loader.onerror = () => { status.hidden = true; };
+    loader.src = hi;
+  } else {
+    status.hidden = true;
+  }
+}
+
+function closeZoom() {
+  const viewer = document.getElementById('zoom-viewer');
+  viewer.classList.remove('open');
+  setTimeout(() => { viewer.hidden = true; }, 180);
+}
+
+function resetZoom() {
+  zoom.scale = 1; zoom.tx = 0; zoom.ty = 0; zoom.pointers.clear(); zoom.pinch = null; zoom.pan = null;
+  applyZoom(false);
+}
+
+function clampZoom() {
+  const img = document.getElementById('zoom-img');
+  const maxX = Math.max(0, (img.clientWidth * zoom.scale - window.innerWidth) / 2);
+  const maxY = Math.max(0, (img.clientHeight * zoom.scale - window.innerHeight) / 2);
+  zoom.tx = Math.min(maxX, Math.max(-maxX, zoom.tx));
+  zoom.ty = Math.min(maxY, Math.max(-maxY, zoom.ty));
+}
+
+function applyZoom(animate, dismissDy = 0) {
+  const img = document.getElementById('zoom-img');
+  img.style.transition = animate ? 'transform 0.2s ease' : 'none';
+  img.style.transform = `translate(${zoom.tx}px, ${zoom.ty + dismissDy}px) scale(${zoom.scale})`;
+  document.getElementById('zoom-viewer').style.backgroundColor = `rgba(0,0,0,${1 - Math.min(Math.abs(dismissDy) / 400, 0.6)})`;
+}
+
+/** 화면의 점(px, py)을 고정한 채 배율을 newScale로 바꾼다 */
+function zoomAt(px, py, newScale) {
+  newScale = Math.min(ZOOM_MAX, Math.max(1, newScale));
+  const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+  const k = newScale / zoom.scale;
+  zoom.tx = (px - cx) - (px - cx - zoom.tx) * k;
+  zoom.ty = (py - cy) - (py - cy - zoom.ty) * k;
+  zoom.scale = newScale;
+  if (zoom.scale === 1) { zoom.tx = 0; zoom.ty = 0; }
+  clampZoom();
+}
+
+(function bindZoomViewer() {
+  const viewer = document.getElementById('zoom-viewer');
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  viewer.addEventListener('pointerdown', e => {
+    if (e.target.closest('.zoom-close')) return;
+    viewer.setPointerCapture(e.pointerId);
+    zoom.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    document.getElementById('zoom-hint').classList.add('gone');
+    if (zoom.pointers.size === 2) {
+      const [a, b] = [...zoom.pointers.values()];
+      zoom.pinch = { d: dist(a, b), scale: zoom.scale, m: mid(a, b) };
+      zoom.pan = null;
+    } else if (zoom.pointers.size === 1) {
+      zoom.pan = { x: e.clientX, y: e.clientY, tx: zoom.tx, ty: zoom.ty, moved: false };
+    }
+  });
+
+  viewer.addEventListener('pointermove', e => {
+    if (!zoom.pointers.has(e.pointerId)) return;
+    zoom.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (zoom.pinch && zoom.pointers.size === 2) {
+      const [a, b] = [...zoom.pointers.values()];
+      const m = mid(a, b);
+      zoomAt(m.x, m.y, zoom.pinch.scale * dist(a, b) / zoom.pinch.d);
+      // 두 손가락을 같이 움직이면 사진도 따라 이동
+      zoom.tx += m.x - zoom.pinch.m.x; zoom.ty += m.y - zoom.pinch.m.y;
+      zoom.pinch.m = m; zoom.pinch.scale = zoom.scale; zoom.pinch.d = dist(a, b);
+      clampZoom();
+      applyZoom(false);
+    } else if (zoom.pan && zoom.pointers.size === 1) {
+      const dx = e.clientX - zoom.pan.x, dy = e.clientY - zoom.pan.y;
+      if (Math.abs(dx) + Math.abs(dy) > 6) zoom.pan.moved = true;
+      if (zoom.scale > 1) {
+        zoom.tx = zoom.pan.tx + dx; zoom.ty = zoom.pan.ty + dy;
+        clampZoom();
+        applyZoom(false);
+      } else if (Math.abs(dy) > Math.abs(dx)) {
+        applyZoom(false, Math.max(0, dy));  // 원래 크기일 때 아래로 끌면 닫기 준비
+      } else {
+        const img = document.getElementById('zoom-img');  // 옆으로 끌면 사진이 살짝 따라옴
+        img.style.transition = 'none';
+        img.style.transform = `translate(${dx}px, 0) scale(1)`;
+      }
+    }
+  });
+
+  function up(e) {
+    if (!zoom.pointers.has(e.pointerId)) return;
+    zoom.pointers.delete(e.pointerId);
+    if (zoom.pinch) {
+      if (zoom.pointers.size < 2) zoom.pinch = null;
+      if (zoom.pointers.size === 1) {
+        const [p] = [...zoom.pointers.values()];
+        zoom.pan = { x: p.x, y: p.y, tx: zoom.tx, ty: zoom.ty, moved: true };
+      }
+      return;
+    }
+    const pan = zoom.pan;
+    zoom.pan = null;
+    if (!pan) return;
+    const dy = e.clientY - pan.y, dx = e.clientX - pan.x;
+    if (zoom.scale === 1 && dy > 110) { closeZoom(); return; }
+    // 원래 크기에서 옆으로 쓸면 이전·다음 사진
+    if (zoom.scale === 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) && zoomList.paths.length > 1) {
+      const next = zoomList.index + (dx < 0 ? 1 : -1);
+      if (next >= 0 && next < zoomList.paths.length) { showZoomImage(next); return; }
+    }
+    if (!pan.moved) {
+      const now = Date.now();
+      if (now - zoom.lastTap < 300) {  // 두 번 톡: 확대 ↔ 원래 크기
+        zoomAt(e.clientX, e.clientY, zoom.scale > 1 ? 1 : ZOOM_DOUBLE_TAP);
+        zoom.lastTap = 0;
+      } else {
+        zoom.lastTap = now;
+      }
+    }
+    applyZoom(true);
+  }
+  viewer.addEventListener('pointerup', up);
+  viewer.addEventListener('pointercancel', up);
+  viewer.addEventListener('wheel', e => {  // PC 트랙패드·휠
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, zoom.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
+    applyZoom(false);
+  }, { passive: false });
+  document.getElementById('zoom-close').addEventListener('click', closeZoom);
+  document.addEventListener('keydown', e => {
+    if (viewer.hidden) return;
+    if (e.key === 'Escape') { e.stopImmediatePropagation(); closeZoom(); }
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    const next = zoomList.index + step;
+    if (step && next >= 0 && next < zoomList.paths.length) showZoomImage(next);
+  }, true);
+})();
 
 function closeDetail() {
   if (isPreview) { leavePreview(); return; }

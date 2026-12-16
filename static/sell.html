@@ -66,7 +66,7 @@
     <form id="sell-form" style="display:none;">
       <div class="upload-box" id="upload-box">
         <div class="placeholder" id="upload-placeholder">
-          📷<br />상품 사진을 찍거나<br />앨범에서 골라주세요
+          📷<br />상품 사진을 찍거나<br />앨범에서 골라주세요 (최대 5장)
         </div>
         <img id="preview-img" style="display:none" />
       </div>
@@ -76,7 +76,9 @@
       </div>
       <!-- 카메라 바로 열기(capture)와 앨범 선택을 따로 둔다. capture가 있으면 휴대폰에서 앨범을 고를 수 없다 -->
       <input type="file" id="camera-input" accept="image/*" capture="environment" style="display:none" />
-      <input type="file" id="image-input" accept="image/*" style="display:none" />
+      <input type="file" id="image-input" accept="image/*" multiple style="display:none" />
+      <div class="photo-strip" id="photo-strip" hidden></div>
+      <p class="field-hint photo-hint" id="photo-hint">사진은 최대 5장 · 첫 사진이 대표예요</p>
 
       <div class="ai-assist" id="ai-assist" style="display:none">
         <button type="button" class="btn-outline ai-assist-btn" id="ai-assist-btn">✨ AI로 상품명·설명 채우기</button>
@@ -176,7 +178,9 @@ const aiBadge = document.getElementById('ai-badge');
 const aiBadgeText = document.getElementById('ai-badge-text');
 const categorySelect = document.getElementById('category-select');
 const priceInput = document.getElementById('price');
-let selectedFile = null;
+const MAX_PHOTOS = 5;
+let photos = [];       // [{ id, file, url }] 순서대로, 첫 장이 대표
+let photoSeq = 0;
 let availableCategories = [];
 
 async function loadCategoryOptions() {
@@ -315,25 +319,144 @@ document.querySelectorAll('#sale-type-toggle button').forEach(btn => {
   });
 });
 
-function onPhotoPicked(e) {
-  const file = e.target.files[0];
-  if (!file) return;
-  selectedFile = file;
+const MAX_PHOTO_MB = 20;  // 장당, 서버 제한과 같게 (프로RAW 같은 초대형 파일 방지)
+const UPLOAD_SIDE = 2560;  // 올리기 전에 폰에서 긴 변을 이만큼으로 줄인다 (서버 보관 크기와 같음)
 
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    previewImg.src = ev.target.result;
-    previewImg.style.display = 'block';
-    uploadPlaceholder.style.display = 'none';
-  };
-  reader.readAsDataURL(file);
+/**
+ * 폰에서 사진을 줄여서 올린다: 장당 수 MB → 1MB 안팎이라 데이터로도 빨리 올라간다.
+ * <img>로 그리면 브라우저가 사진 회전 정보를 반영해 준다. 줄이지 못하면 원본을 그대로 보낸다.
+ */
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const w0 = img.naturalWidth, h0 = img.naturalHeight;
+    const scale = Math.min(1, UPLOAD_SIDE / Math.max(w0, h0));
+    if (scale === 1 && file.type === 'image/jpeg' && file.size < 3 * 1024 * 1024) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w0 * scale);
+    canvas.height = Math.round(h0 * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.88));
+    if (!blob) return file;
+    return new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch (e) {
+    return file;  // HEIC 등 브라우저가 못 그리는 형식 → 서버가 처리
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
-  // 사진만 올리고, AI는 셀러가 버튼을 눌렀을 때만 돌린다
-  document.getElementById('ai-assist').style.display = 'block';
-  aiBadge.style.display = 'none';
+async function onPhotoPicked(e) {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  const room = MAX_PHOTOS - photos.length;
+  if (room <= 0) return showToast(`사진은 최대 ${MAX_PHOTOS}장까지예요`);
+  if (files.length > room) showToast(`최대 ${MAX_PHOTOS}장이라 앞의 ${room}장만 넣었어요`);
+
+  const hint = document.getElementById('photo-hint');
+  hint.textContent = '사진 준비 중…';
+  for (const original of files.slice(0, room)) {
+    const file = await shrinkPhoto(original);
+    if (file.size > MAX_PHOTO_MB * 1024 * 1024) {
+      alert(`사진이 너무 커요 (${(file.size / 1024 / 1024).toFixed(0)}MB). ${MAX_PHOTO_MB}MB 이하 사진으로 골라주세요.\nRAW·Max 설정으로 찍은 사진이면 일반 사진으로 다시 찍어주세요.`);
+      continue;
+    }
+    photos.push({ id: ++photoSeq, file, url: URL.createObjectURL(file) });
+  }
+  renderPhotos();
+
+  if (photos.length) {
+    // 사진만 올리고, AI는 셀러가 버튼을 눌렀을 때만 돌린다 (대표 사진으로 분석)
+    document.getElementById('ai-assist').style.display = 'block';
+  }
 }
 imageInput.addEventListener('change', onPhotoPicked);
 cameraInput.addEventListener('change', onPhotoPicked);
+
+function renderPhotos() {
+  const strip = document.getElementById('photo-strip');
+  const hint = document.getElementById('photo-hint');
+  const cover = photos[0];
+  previewImg.src = cover ? cover.url : '';
+  previewImg.style.display = cover ? 'block' : 'none';
+  uploadPlaceholder.style.display = cover ? 'none' : '';
+  strip.hidden = photos.length === 0;
+  strip.innerHTML = photos.map((ph, i) => `
+    <div class="photo-tile" data-id="${ph.id}">
+      <img src="${ph.url}" alt="사진 ${i + 1}" draggable="false" />
+      ${i === 0 ? '<span class="photo-cover">대표</span>' : ''}
+      <button type="button" class="photo-remove" data-id="${ph.id}" aria-label="사진 ${i + 1} 빼기">✕</button>
+    </div>`).join('')
+    + (photos.length < MAX_PHOTOS ? '<button type="button" class="photo-add" id="photo-add" aria-label="사진 추가">＋</button>' : '');
+  strip.querySelectorAll('.photo-remove').forEach(btn => btn.addEventListener('click', () => {
+    const idx = photos.findIndex(ph => String(ph.id) === btn.dataset.id);
+    if (idx >= 0) { URL.revokeObjectURL(photos[idx].url); photos.splice(idx, 1); }
+    if (!photos.length) {
+      document.getElementById('ai-assist').style.display = 'none';
+      aiBadge.style.display = 'none';
+    }
+    renderPhotos();
+  }));
+  document.getElementById('photo-add')?.addEventListener('click', () => imageInput.click());
+  hint.textContent = photos.length > 1
+    ? `사진 ${photos.length}/${MAX_PHOTOS} · 첫 사진이 대표예요 · 사진을 끌어서 순서를 바꿀 수 있어요`
+    : `사진은 최대 ${MAX_PHOTOS}장 · 첫 사진이 대표예요`;
+}
+
+// ---- 사진 순서: 사진 칸을 끌어서 옮기기 (터치·마우스) ----
+(function setupPhotoDrag() {
+  const strip = document.getElementById('photo-strip');
+  let drag = null;
+  const tileLeft = t => t.getBoundingClientRect().left - (drag && t === drag.tile ? drag.dx : 0);
+
+  strip.addEventListener('pointerdown', e => {
+    const tile = e.target.closest('.photo-tile');
+    if (!tile || e.target.closest('.photo-remove') || photos.length < 2) return;
+    e.preventDefault();
+    tile.setPointerCapture(e.pointerId);
+    drag = { tile, pointerId: e.pointerId, startX: e.clientX, dx: 0, active: false };
+  });
+
+  strip.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      if (Math.abs(e.clientX - drag.startX) < 5) return;
+      drag.active = true;
+      drag.tile.classList.add('dragging');
+    }
+    const { tile } = drag;
+    const before = tileLeft(tile);
+    const prev = tile.previousElementSibling;
+    let next = tile.nextElementSibling;
+    if (next && !next.classList.contains('photo-tile')) next = null;  // ＋ 칸 너머로는 안 감
+    if (next && e.clientX > next.getBoundingClientRect().left + next.offsetWidth / 2) {
+      strip.insertBefore(next, tile);
+    } else if (prev && e.clientX < prev.getBoundingClientRect().left + prev.offsetWidth / 2) {
+      strip.insertBefore(tile, prev);
+    }
+    drag.startX += tileLeft(tile) - before;  // 자리가 바뀐 만큼 기준점을 옮겨 손가락을 계속 따라가게
+    drag.dx = e.clientX - drag.startX;
+    tile.style.transform = `translateX(${drag.dx}px)`;
+  });
+
+  function finish(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const wasActive = drag.active;
+    drag.tile.classList.remove('dragging');
+    drag.tile.style.transform = '';
+    drag = null;
+    if (!wasActive) return;
+    const order = [...strip.querySelectorAll('.photo-tile')].map(t => t.dataset.id);
+    photos.sort((a, b) => order.indexOf(String(a.id)) - order.indexOf(String(b.id)));
+    renderPhotos();
+  }
+  strip.addEventListener('pointerup', finish);
+  strip.addEventListener('pointercancel', finish);
+})();
 
 document.getElementById('ai-assist-btn').addEventListener('click', runAiAssist);
 
@@ -392,14 +515,14 @@ function setAiBusy(busy) {
 }
 
 async function runAiAssist() {
-  if (!selectedFile) return showToast('사진을 먼저 등록해주세요');
+  if (!photos.length) return showToast('사진을 먼저 등록해주세요');
   const hasText = document.getElementById('title').value.trim() || document.getElementById('description').value.trim();
   if (hasText && !confirm('입력한 상품명·설명을 AI 초안으로 바꿀까요?')) return;
 
   setAiBusy(true);
   try {
     const formData = new FormData();
-    formData.append('image', selectedFile);
+    formData.append('image', photos[0].file);  // 대표 사진으로 분석
     const res = await fetch('/api/analyze', { method: 'POST', body: formData });
     const data = await res.json();
 
@@ -425,7 +548,7 @@ async function runAiAssist() {
 document.getElementById('sell-form').addEventListener('submit', async (e) => {
   e.preventDefault();
 
-  if (!selectedFile) {
+  if (!photos.length) {
     showToast('사진을 먼저 등록해주세요');
     return;
   }
@@ -445,7 +568,7 @@ document.getElementById('sell-form').addEventListener('submit', async (e) => {
 
   const formData = new FormData();
   formData.append('token', token);
-  formData.append('image', selectedFile);
+  photos.forEach(ph => formData.append('images', ph.file));  // 순서 = 보여줄 순서, 첫 장이 대표
   formData.append('category', categorySelect.value);
   formData.append('title', document.getElementById('title').value);
   formData.append('description', document.getElementById('description').value);
@@ -478,12 +601,11 @@ document.getElementById('sell-form').addEventListener('submit', async (e) => {
 /** 등록 후 이 화면에 남아서 다음 상품을 바로 올릴 수 있게 입력만 비운다 (판매 방식 선택은 유지) */
 function resetSellForm() {
   document.getElementById('sell-form').reset();
-  selectedFile = null;
+  photos.forEach(ph => URL.revokeObjectURL(ph.url));
+  photos = [];
   imageInput.value = '';
   cameraInput.value = '';
-  previewImg.src = '';
-  previewImg.style.display = 'none';
-  uploadPlaceholder.style.display = '';
+  renderPhotos();
   document.getElementById('ai-assist').style.display = 'none';
   aiBadge.style.display = 'none';
   window.scrollTo({ top: 0, behavior: 'smooth' });

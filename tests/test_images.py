@@ -89,5 +89,32 @@ def test_delete_removes_resized_files(client, seller):
 def test_upload_prepares_resized_images(client, seller):
     name, _ = upload_photo(client, seller, size=(1600, 1200))
     # 등록 응답 직후 백그라운드로 만들어 두므로, 첫 요청 전에 이미 파일이 있다
-    for size in main.IMAGE_SIZES:
+    for size in ("thumb", "large"):
         assert main.resized_path(size, name).is_file()
+
+
+def test_upload_is_stored_as_zoom_size_jpeg(client, seller):
+    name, original_bytes = upload_photo(client, seller, size=(3000, 4000))
+    assert name.endswith(".jpg")
+    stored = main.UPLOAD_DIR / name
+    with Image.open(stored) as img:
+        assert img.size == (1920, 2560)  # 긴 변 2560으로 줄여서 보관 (원본은 남기지 않음)
+    # 확대 보기는 보관 사진을 그대로 준다 (따로 만들지 않음)
+    res = client.get(f"/img/zoom/{name}")
+    assert res.status_code == 200
+    assert res.content == stored.read_bytes()
+    assert not main.resized_path("zoom", name).exists()
+
+
+def test_small_upload_is_not_enlarged(client, seller):
+    name, _ = upload_photo(client, seller, size=(800, 600))
+    with Image.open(main.UPLOAD_DIR / name) as img:
+        assert img.size == (800, 600)
+
+
+def test_too_big_upload_is_rejected(client, seller, monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1000)
+    data = {"token": seller, "category": "LP", "title": "큰 파일", "description": "", "price": "10000"}
+    files = {"image": ("big.jpg", io.BytesIO(b"\xff\xd8" + b"0" * 5000), "image/jpeg")}
+    res = client.post("/api/items", data=data, files=files)
+    assert res.status_code == 413
