@@ -132,3 +132,13 @@ def test_list_flags_preexisting_duplicates(client):
     flagged = {s["token"]: s["duplicate_fields"] for s in client.get("/api/admin/sellers").json()}
     assert flagged["t1"] == ["booth_number"]
     assert flagged["t2"] == ["booth_number"]
+
+
+def test_admin_seller_list_has_item_count(client):
+    from conftest import make_item
+    res = client.post("/api/admin/sellers", json={"seller_name": "카운트 테스트", "booth_number": "88", "contact_link": "count_test_88"})
+    token = res.json().get("token") or res.json()["seller"]["token"]
+    make_item(client, token)
+    make_item(client, token)
+    row = next(s for s in client.get("/api/admin/sellers").json() if s["token"] == token)
+    assert row["item_count"] == 2

@@ -1100,12 +1100,28 @@ def admin_update_seller(token: str, payload: SellerAdminUpdate):
     return {**get_seller_by_token(token), "warnings": warnings}
 
 
+@app.get("/api/admin/items")
+def admin_list_items():
+    """관리자 '상품 현황' 탭: 모든 상품(유찰 포함)을 최신 등록순으로. 보기 전용."""
+    finalize_expired_auctions()
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM item_view ORDER BY created_at DESC, id").fetchall()
+    conn.close()
+    return [public_item(row) for row in rows]
+
+
 @app.get("/api/admin/sellers")
 def list_sellers():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM sellers ORDER BY created_at DESC").fetchall()
+    rows = conn.execute("SELECT * FROM sellers ORDER BY created_at DESC, rowid DESC").fetchall()
+    item_counts = {
+        r["seller_token"]: r["n"]
+        for r in conn.execute("SELECT seller_token, COUNT(*) n FROM items GROUP BY seller_token").fetchall()
+    }
     conn.close()
     sellers = [dict(row) for row in rows]
+    for s in sellers:
+        s["item_count"] = item_counts.get(s["token"], 0)  # 관리자 '상품 적은 순' 정렬·표시용
 
     # 규칙 도입 전에 이미 들어간 중복 데이터(부스/인스타)를 관리자가 알아볼 수 있게 표시
     counts = {field: {} for field in BLOCKING_FIELDS}

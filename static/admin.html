@@ -27,6 +27,7 @@
       <span class="tag selectable active" id="tab-sellers" onclick="switchTab('sellers')">셀러 관리</span>
       <span class="tag selectable" id="tab-categories" onclick="switchTab('categories')">카테고리 관리</span>
       <span class="tag selectable" id="tab-event" onclick="switchTab('event')">행사 정보</span>
+      <span class="tag selectable" id="tab-items" onclick="switchTab('items')">상품 현황</span>
       <span class="tag selectable" id="tab-inquiries" onclick="switchTab('inquiries')">문의 관리</span>
     </div>
 
@@ -66,6 +67,10 @@
       </form>
 
       <p class="section-title" style="margin-top:0;">등록된 셀러 목록</p>
+      <div class="sort-row" id="seller-sort" role="group" aria-label="셀러 목록 정렬">
+        <button type="button" class="sort-btn" data-sort="booth">부스순</button>
+        <button type="button" class="sort-btn" data-sort="recent">최근 등록순</button>
+      </div>
       <div id="seller-list"></div>
     </div>
 
@@ -102,6 +107,22 @@
       <p class="section-title" style="margin-top:0;">등록된 카테고리</p>
       <p class="category-order-hint">오른쪽 ≡ 를 잡고 끌어서 순서를 바꿀 수 있어요. 손님 화면에도 이 순서대로 보여요.</p>
       <div id="category-list"></div>
+    </div>
+
+    <div id="panel-items" style="display:none;">
+      <p style="font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height:1.6;">
+        셀러들이 올린 상품을 부스별로 모아 봐요. 상품을 누르면 손님 화면으로 미리보기가 열려요 (보기 전용).<br>
+        문제가 있는 상품은 셀러에게 연락해서 직접 지우도록 안내해주세요.
+      </p>
+      <div class="sort-row" id="item-filter" role="group" aria-label="상품 상태">
+        <button type="button" class="sort-btn active" data-status="all">전체</button>
+        <button type="button" class="sort-btn" data-status="available">판매중</button>
+        <button type="button" class="sort-btn" data-status="reserved">예약중</button>
+        <button type="button" class="sort-btn" data-status="sold_out">판매완료</button>
+        <button type="button" class="sort-btn" data-status="unsold">유찰</button>
+      </div>
+      <p class="admin-items-summary" id="admin-items-summary"></p>
+      <div id="admin-item-list"></div>
     </div>
 
     <div id="panel-inquiries" style="display:none;">
@@ -227,6 +248,7 @@ async function deleteAllInquiries() {
 }
 
 function switchTab(tab) {
+  try { sessionStorage.setItem('admin_tab', tab); } catch (e) {}  // 미리보기에서 돌아와도 보던 탭 유지
   document.getElementById('tab-sellers').classList.toggle('active', tab === 'sellers');
   document.getElementById('tab-categories').classList.toggle('active', tab === 'categories');
   document.getElementById('tab-event').classList.toggle('active', tab === 'event');
@@ -235,10 +257,89 @@ function switchTab(tab) {
   document.getElementById('panel-event').style.display = tab === 'event' ? 'block' : 'none';
   document.getElementById('tab-inquiries').classList.toggle('active', tab === 'inquiries');
   document.getElementById('panel-inquiries').style.display = tab === 'inquiries' ? 'block' : 'none';
+  document.getElementById('tab-items').classList.toggle('active', tab === 'items');
+  document.getElementById('panel-items').style.display = tab === 'items' ? 'block' : 'none';
+  if (tab === 'items') loadAdminItems();
   if (tab === 'inquiries') loadAdminInquiries();
   if (tab === 'categories') loadCategories();
   if (tab === 'event') loadEventSettings();
 }
+
+// ---------------- 상품 현황 (보기 전용) ----------------
+const ITEM_STATUS = { available: '판매중', reserved: '예약중', sold_out: '판매완료', unsold: '유찰' };
+let adminItemFilter = 'all';
+let adminItems = [];
+
+function adminThumb(path) {
+  const m = /^\/uploads\/([^/?#]+)$/.exec(path || '');
+  return m ? `/img/thumb/${m[1]}` : (path || '');
+}
+
+function adminItemTime(iso) {
+  const d = new Date(String(iso || '').replace(' ', 'T') + (/[zZ+]/.test(iso || '') ? '' : 'Z'));
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+async function loadAdminItems() {
+  const listEl = document.getElementById('admin-item-list');
+  try {
+    const res = await fetch('/api/admin/items');
+    adminItems = await res.json();
+  } catch (e) {
+    listEl.innerHTML = '<div class="empty-state">상품을 불러오지 못했어요.</div>';
+    return;
+  }
+  renderAdminItems();
+}
+
+function renderAdminItems() {
+  const listEl = document.getElementById('admin-item-list');
+  const counts = { all: adminItems.length };
+  adminItems.forEach(i => { counts[i.status] = (counts[i.status] || 0) + 1; });
+  document.querySelectorAll('#item-filter .sort-btn').forEach(b => {
+    const k = b.dataset.status;
+    b.textContent = `${k === 'all' ? '전체' : ITEM_STATUS[k]} ${counts[k] || 0}`;
+    b.classList.toggle('active', k === adminItemFilter);
+  });
+  const items = adminItems.filter(i => adminItemFilter === 'all' || i.status === adminItemFilter);
+  const sellerCount = new Set(adminItems.map(i => `${i.seller_name}|${i.booth_number}`)).size;
+  document.getElementById('admin-items-summary').textContent =
+    `상품 ${adminItems.length}개 · 셀러 ${sellerCount}명 · 찜 ${adminItems.reduce((n, i) => n + (i.likes || 0), 0)} · 조회 ${adminItems.reduce((n, i) => n + (i.views || 0), 0)}`;
+  if (!items.length) {
+    listEl.innerHTML = '<div class="empty-state">해당하는 상품이 없어요.</div>';
+    return;
+  }
+  // 부스순으로 셀러별로 묶는다 (셀러 안에서는 최근 등록순)
+  const groups = new Map();
+  items.forEach(i => {
+    const key = `${i.seller_name || ''}|${i.booth_number || ''}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  });
+  const ordered = [...groups.values()].sort((a, b) => boothKey(a[0]) - boothKey(b[0]));
+  listEl.innerHTML = ordered.map(list => `
+    <section class="admin-item-group">
+      <p class="admin-item-seller">${escapeHtml(list[0].seller_name || '')}${list[0].booth_number ? ' · ' + boothText(list[0].booth_number) : ''} <span class="item-count-badge">${list.length}개</span></p>
+      ${list.map(i => `
+        <a class="admin-item-row" href="/feed?item=${encodeURIComponent(i.id)}&preview=1">
+          <img src="${escapeHtml(adminThumb(i.image_path))}" alt="" loading="lazy" decoding="async" />
+          <span class="admin-item-main">
+            <b>${escapeHtml(i.title)}</b>
+            <small>${Number(i.display_price ?? i.price).toLocaleString()}원${i.sale_type === 'auction' ? ' · 경매' : ''}${(i.images || []).length > 1 ? ` · 사진 ${i.images.length}장` : ''} · ${adminItemTime(i.created_at)}</small>
+          </span>
+          <span class="admin-item-side">
+            <span class="status-chip status-${i.status}">${ITEM_STATUS[i.status] || i.status}</span>
+            <small>♥ ${i.likes || 0} · 👀 ${i.views || 0}</small>
+          </span>
+        </a>`).join('')}
+    </section>`).join('');
+}
+
+document.querySelectorAll('#item-filter .sort-btn').forEach(btn => btn.addEventListener('click', () => {
+  adminItemFilter = btn.dataset.status;
+  renderAdminItems();
+}));
 
 // ---------------- 셀러 등록 + 중복 체크 ----------------
 // 부스 번호·인스타 중복 → 저장 불가(빨강) / 셀러명 중복 → 경고만(주황), 저장 가능
@@ -387,9 +488,36 @@ function sellerEditFormHtml(s) {
     </div>`;
 }
 
+// ---- 셀러 목록 정렬 (마지막 선택을 이 브라우저에 기억) ----
+const SELLER_SORTS = {
+  // 부스 번호는 글자로 저장돼 있어 숫자로 읽어 1, 2, … 10 순서로. 부스 없는 셀러는 맨 뒤
+  booth: (a, b) => boothKey(a) - boothKey(b) || String(a.booth_number || '').localeCompare(String(b.booth_number || ''), 'ko'),
+  recent: (a, b) => a._order - b._order,  // 서버가 최근 등록순으로 보내준 순서 그대로
+};
+function boothKey(s) {
+  const n = parseInt(String(s.booth_number || '').replace(/\D/g, ''), 10);
+  return Number.isNaN(n) ? Number.MAX_SAFE_INTEGER : n;
+}
+let sellerSort = 'booth';
+try { sellerSort = SELLER_SORTS[localStorage.getItem('admin_seller_sort')] ? localStorage.getItem('admin_seller_sort') : 'booth'; } catch (e) {}
+function markSellerSort() {
+  document.querySelectorAll('#seller-sort .sort-btn').forEach(b => {
+    const on = b.dataset.sort === sellerSort;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on);
+  });
+}
+document.querySelectorAll('#seller-sort .sort-btn').forEach(btn => btn.addEventListener('click', () => {
+  sellerSort = btn.dataset.sort;
+  try { localStorage.setItem('admin_seller_sort', sellerSort); } catch (e) {}
+  markSellerSort();
+  loadSellers();
+}));
+markSellerSort();
+
 async function loadSellers() {
   const res = await fetch('/api/admin/sellers');
-  const sellers = await res.json();
+  const sellers = (await res.json()).map((s, i) => ({ ...s, _order: i })).sort(SELLER_SORTS[sellerSort]);
   const listEl = document.getElementById('seller-list');
 
   if (sellers.length === 0) {
@@ -402,7 +530,7 @@ async function loadSellers() {
       <div class="seller-card-row">
         <div id="qr-${s.token}" style="flex-shrink:0;"></div>
         <div style="flex:1; min-width:0;">
-          <p style="margin:0; font-weight:600; font-size:14px;">${escapeHtml(s.seller_name)}${s.booth_number ? ' · ' + boothText(s.booth_number) : ''}${(s.duplicate_fields || []).length ? `<span class="dup-badge" title="다른 셀러와 겹치는 항목이 있어요">중복: ${s.duplicate_fields.map(f => FIELD_LABELS[f]).join(', ')}</span>` : ''}</p>
+          <p style="margin:0; font-weight:600; font-size:14px;">${escapeHtml(s.seller_name)}${s.booth_number ? ' · ' + boothText(s.booth_number) : ''}<span class="item-count-badge${s.item_count ? '' : ' is-zero'}">상품 ${s.item_count || 0}개</span>${(s.duplicate_fields || []).length ? `<span class="dup-badge" title="다른 셀러와 겹치는 항목이 있어요">중복: ${s.duplicate_fields.map(f => FIELD_LABELS[f]).join(', ')}</span>` : ''}</p>
           ${s.contact_link || s.contact_phone ? `<p class="seller-links">${sellerContactLinks(s)}</p>` : '<p style="margin:4px 0 0;"><span class="dup-badge" style="margin-left:0;">연락 수단 없음 · 정보 수정에서 입력해주세요</span></p>'}
           ${s.booth_number ? '' : '<p style="margin:4px 0 0;"><span class="dup-badge" style="margin-left:0;">부스 미배정 · 상품 등록 불가</span></p>'}
           <p class="seller-links" style="margin:0 0 8px;"><span class="seller-link-row"><a class="seller-link" href="/sell?token=${encodeURIComponent(s.token)}" target="_blank" rel="noopener">🔗 ${BASE_URL}/sell?token=${s.token}</a></span></p>
@@ -753,6 +881,10 @@ function showToast(msg) {
 }
 
 loadSellers();
+try {
+  const lastTab = sessionStorage.getItem('admin_tab');
+  if (lastTab && lastTab !== 'sellers' && document.getElementById(`tab-${lastTab}`)) switchTab(lastTab);
+} catch (e) {}
 </script>
 </body>
 </html>
