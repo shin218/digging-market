@@ -2077,3 +2077,6 @@ body.ai-busy { overflow: hidden; }
 
 /* 상세 셀러 줄: 기본은 '이름 · 부스' 글자 (테마에서 태그 모양으로 바꿀 수 있음) */
 .detail-seller .seller-tag + .booth-tag::before { content: ' · '; }
+
+/* 진열대가 저절로 흐르는 동안: 카드 줄을 한 장의 레이어로 옮겨 테두리가 떨리지 않게 */
+.showcase-track.is-flowing { will-change: transform; }

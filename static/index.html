@@ -134,23 +134,38 @@ const SHOWCASE_RESUME_MS = 2000;
 
 function startShowcaseFlow(win, track, count) {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;  // 손으로만 넘김
+  // 저절로 흐를 때는 카드 줄 전체를 transform으로 옮긴다: 소수점 단위로 부드럽게 움직이고,
+  // 기울어진 카드(26일 스티커) 테두리가 1px씩 끊겨 '흔들려' 보이지 않는다.
+  // 손님이 만지면 그 위치를 실제 스크롤 위치로 바꿔서(손으로 넘기기), 쉬었다가 다시 transform으로 돌아온다.
   const cards = track.children;
   const loopWidth = () => cards[count].offsetLeft - cards[0].offsetLeft;  // 카드 한 벌 길이
-  let pos = win.scrollLeft;          // 소수점까지 가진 실제 위치 (scrollLeft는 정수로 반올림될 수 있음)
-  let lastSet = pos;
-  let holding = false;               // 손가락·마우스로 누르고 있음
-  let hovering = false;              // PC에서 마우스를 올려둠
-  let idleUntil = 0;                 // 이 시각까지는 자동으로 흐르지 않음
+  let mode = 'auto';      // auto: transform으로 흐름 | manual: 손님이 스크롤
+  let pos = 0;            // auto일 때 위치 (소수점 포함)
+  let holding = false;    // 손가락·마우스로 누르고 있음
+  let hovering = false;   // PC에서 마우스를 올려둠
+  let idleUntil = 0;      // 이 시각까지는 자동으로 흐르지 않음
   let lastTime = null;
 
+  const setTransform = x => { track.style.transform = x ? `translate3d(${-x}px, 0, 0)` : ''; };
   const userTouched = () => { idleUntil = performance.now() + SHOWCASE_RESUME_MS; };
 
-  function wrapIfNeeded() {
+  function toManual() {
+    if (mode === 'manual') return;
+    mode = 'manual';
+    track.classList.remove('is-flowing');
+    setTransform(0);
+    win.scrollLeft = pos;  // 같은 자리에서 손으로 넘기기 시작
+  }
+
+  function toAuto() {
     const loop = loopWidth();
-    if (loop > 0 && win.scrollLeft >= loop) {
-      win.scrollLeft -= loop;
-      pos = lastSet = win.scrollLeft;
-    }
+    let x = win.scrollLeft;
+    if (loop > 0) x %= loop;  // 한 벌을 지났으면 같은 그림인 앞쪽 자리로
+    mode = 'auto';
+    pos = x;
+    win.scrollLeft = 0;
+    track.classList.add('is-flowing');
+    setTransform(pos);
   }
 
   function frame(now) {
@@ -158,42 +173,38 @@ function startShowcaseFlow(win, track, count) {
     lastTime = now;
     const resting = holding || hovering || now < idleUntil;
     if (!resting) {
-      const speed = loopWidth() / (count * SHOWCASE_SECONDS_PER_CARD);  // px / 초
-      pos += (speed * dt) / 1000;
+      if (mode === 'manual') toAuto();
       const loop = loopWidth();
+      const speed = loop / (count * SHOWCASE_SECONDS_PER_CARD);  // px / 초
+      pos += (speed * dt) / 1000;
       if (loop > 0 && pos >= loop) pos -= loop;
-      win.scrollLeft = pos;
-      lastSet = win.scrollLeft;
+      setTransform(pos);
     }
     requestAnimationFrame(frame);
   }
 
-  // 손님이 직접 스크롤한 경우(스크립트가 바꾼 값과 다를 때): 잠깐 쉬고, 멈추면 이어서 흐를 위치를 맞춘다
-  let settleTimer = null;
   win.addEventListener('scroll', () => {
-    if (Math.abs(win.scrollLeft - lastSet) > 1) {
-      userTouched();
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        if (holding) return;
-        wrapIfNeeded();
-        pos = lastSet = win.scrollLeft;
-      }, 150);
+    if (mode === 'auto' && win.scrollLeft !== 0) {  // 흐르는 중에 휠·트랙패드로 넘긴 경우
+      pos += win.scrollLeft;
+      win.scrollLeft = 0;
+      toManual();
     }
+    if (mode === 'manual') userTouched();
   }, { passive: true });
 
-  const press = () => { holding = true; userTouched(); };
-  const release = () => { holding = false; userTouched(); pos = win.scrollLeft; };
+  const press = () => { holding = true; userTouched(); toManual(); };
+  const release = () => { holding = false; userTouched(); };
   win.addEventListener('touchstart', press, { passive: true });
   win.addEventListener('touchend', release, { passive: true });
   win.addEventListener('touchcancel', release, { passive: true });
   win.addEventListener('mousedown', press);
   window.addEventListener('mouseup', () => { if (holding) release(); });
-  win.addEventListener('mouseenter', () => { hovering = true; });
-  win.addEventListener('mouseleave', () => { hovering = false; pos = win.scrollLeft; });
-  win.addEventListener('focusin', () => { hovering = true; });
-  win.addEventListener('focusout', () => { hovering = false; pos = win.scrollLeft; });
+  win.addEventListener('mouseenter', () => { hovering = true; toManual(); });
+  win.addEventListener('mouseleave', () => { hovering = false; userTouched(); });
+  win.addEventListener('focusin', () => { hovering = true; toManual(); });
+  win.addEventListener('focusout', () => { hovering = false; userTouched(); });
 
+  track.classList.add('is-flowing');
   requestAnimationFrame(frame);
 }
 
