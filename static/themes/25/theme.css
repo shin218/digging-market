@@ -388,10 +388,11 @@ select,
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* 둘러보기 카드는 똑바로 세운다 (예전엔 ±0.7° 기울임) */
+.item-card:nth-child(odd) { transform: rotate(-0.7deg); }
+.item-card:nth-child(even) { transform: rotate(0.6deg); }
 
 .item-card:hover {
-  transform: translateY(-2px);
+  transform: rotate(0deg) translateY(-2px);
   box-shadow: 0 2px 4px rgba(58, 50, 46, 0.1), 0 12px 24px rgba(58, 50, 46, 0.12);
   border-color: transparent;
 }
