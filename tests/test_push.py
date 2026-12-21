@@ -134,3 +134,16 @@ def test_service_worker_served_from_root(client):
     assert res.status_code == 200
     assert "javascript" in res.headers["content-type"]
     assert "notificationclick" in res.text
+
+
+def test_test_button_reports_failure_reason(client, seller, sent):
+    clear_subs()
+    res = client.post(f"/api/sellers/{seller}/push/test")
+    assert res.json()["detail"]["reason"] == "구독 없음"
+    client.post(f"/api/sellers/{seller}/push", json=sub())
+    sent.status[sub()["endpoint"]] = 403  # 키가 안 맞을 때 구글이 주는 답
+    res = client.post(f"/api/sellers/{seller}/push/test")
+    assert res.status_code == 409 and res.json()["detail"]["reason"] == "403"
+    sent.status[sub()["endpoint"]] = 410
+    assert client.post(f"/api/sellers/{seller}/push/test").json()["detail"]["reason"] == "410"
+    assert client.post(f"/api/sellers/{seller}/push/test").json()["detail"]["reason"] == "구독 없음"  # 410이면 지워짐

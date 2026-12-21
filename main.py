@@ -1993,7 +1993,14 @@ def vapid_keys() -> dict:
                 serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
             )
             public = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-            VAPID_FILE.write_text(json.dumps({"private_pem": pem, "public_key": public}), encoding="utf-8")
+            try:  # 서버 프로세스가 여러 개여도 키는 하나만: 먼저 만든 쪽이 이기고 나머지는 그걸 읽는다
+                fd = os.open(VAPID_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump({"private_pem": pem, "public_key": public}, f)
+            except FileExistsError:
+                saved = json.loads(VAPID_FILE.read_text(encoding="utf-8"))
+                pem, public = saved["private_pem"], saved["public_key"]
+            print(f"[푸시] 알림 키 위치: {VAPID_FILE}", flush=True)
     _vapid_cache.update({"private_pem": pem, "public_key": public})
     return _vapid_cache
 
@@ -2026,7 +2033,10 @@ def send_web_push(subscription: dict, payload: dict, subject: str) -> int:
         )
         return res.status_code
     except WebPushException as e:
-        return e.response.status_code if e.response is not None else 0
+        status = e.response.status_code if e.response is not None else 0
+        body = (e.response.text or "")[:300] if e.response is not None else str(e)
+        print(f"[푸시 실패] status={status} endpoint={subscription['endpoint'][:60]} body={body}", flush=True)
+        return status
 
 
 def open_inquiry_count(conn, seller_token: str) -> int:
@@ -2036,8 +2046,9 @@ def open_inquiry_count(conn, seller_token: str) -> int:
     ).fetchone()["c"]
 
 
-def push_to_seller(seller_token: str, payload: dict, subject: str) -> int:
-    """셀러의 모든 구독으로 발송하고, 없어진 구독은 지운다. 보낸 건수를 돌려준다"""
+def push_to_seller(seller_token: str, payload: dict, subject: str, results: Optional[list] = None) -> int:
+    """셀러의 모든 구독으로 발송하고, 없어진 구독은 지운다. 보낸 건수를 돌려준다
+    (results를 넘기면 구독별 결과 상태코드를 담아준다 — 테스트 버튼에서 실패 이유를 보여주려고)"""
     conn = get_db()
     subs = conn.execute(
         "SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE seller_token = ?", (seller_token,)
@@ -2050,13 +2061,19 @@ def push_to_seller(seller_token: str, payload: dict, subject: str) -> int:
             status = send_web_push(info, payload, subject)
         except Exception as e:  # 알림 실패가 문의 저장을 막으면 안 된다
             print(f"[푸시 실패] {type(e).__name__}: {e}", flush=True)
+            if results is not None:
+                results.append(type(e).__name__)
             continue
+        if results is not None:
+            results.append(status)
         if status in (404, 410):
             gone.append(sub["endpoint"])
         elif 200 <= status < 300:
             sent += 1
         else:
             print(f"[푸시 실패] status={status}", flush=True)
+    if gone:
+        print(f"[푸시] 없어진 구독 {len(gone)}건 삭제 (404/410)", flush=True)
     if gone:
         with write_tx() as tx:
             tx.executemany("DELETE FROM push_subscriptions WHERE endpoint = ?", [(e,) for e in gone])
@@ -2143,6 +2160,7 @@ def test_push(token: str, request: Request):
     conn = get_db()
     count = open_inquiry_count(conn, token)
     conn.close()
+    results: list = []
     sent = push_to_seller(token, {
         "title": "🔔 알림 테스트",
         "body": "이렇게 새 문의 알림이 와요!",
@@ -2150,9 +2168,11 @@ def test_push(token: str, request: Request):
         "badge": count,
         "tag": "test",
         "icon": market_icon(),
-    }, push_subject(request))
+    }, push_subject(request), results)
     if not sent:
-        raise HTTPException(status_code=409, detail="알림을 보낼 수 없어요. '문의 알림 받기'를 다시 눌러주세요")
+        reason = ", ".join(str(r) for r in results) or "구독 없음"
+        print(f"[푸시 테스트 실패] seller={token[:6]} 결과={reason}", flush=True)
+        raise HTTPException(status_code=409, detail={"message": "알림을 보내지 못했어요", "reason": reason})
     return {"sent": sent}
 
 
