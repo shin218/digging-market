@@ -407,7 +407,7 @@ function renderItem(item) {
       : '<span class="price-label">유찰</span>';
     if (sellerName) metaParts.push(sellerName);
   } else {
-    priceLine = won(item.display_price);
+    priceLine = won(item.display_price) + qtyTagHtml(item);
     if (sellerName) metaParts.push(sellerName);
   }
   const meta = metaParts.join('<span class="meta-sep">·</span>');
@@ -437,6 +437,14 @@ function renderItem(item) {
       ${likeButtonHtml(item)}
     </div>
   `;
+}
+
+/** 수량이 여러 개인 판매중 상품에만 '3개 남음' (1개짜리는 지금처럼 아무 표시 없음) */
+function hasMany(item) {
+  return item.sale_type !== 'auction' && item.status === 'available' && (item.quantity || 1) >= 2;
+}
+function qtyTagHtml(item) {
+  return hasMany(item) ? ` <span class="qty-tag">${item.quantity}개 남음</span>` : '';
 }
 
 /** 찜 버튼: 하트 + 찜 수 (1개 이상일 때만 숫자). 목록 카드와 상세에서 같이 쓴다 */
@@ -808,12 +816,16 @@ function renderFixedDetail(item) {
   const contact = document.getElementById('detail-contact');
   let html = `
     <div class="price-panel">
-      <div class="row"><span style="font-size:12px; color:var(--muted);">판매가</span></div>
+      <div class="row"><span style="font-size:12px; color:var(--muted);">판매가</span>${hasMany(item) ? `<span class="qty-tag">${item.quantity}개 남음</span>` : ''}</div>
       <div class="big">${won(item.display_price)}</div>
     </div>`;
 
   if (item.my_state === 'bought') {
     html += `<div class="result-box">✅ 구매가 확정된 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`;
+    contact.innerHTML = contactButtonHtml(item);
+  } else if (hasMany(item)) {
+    // 수량이 여러 개면 즉시구매 대신 문의·연락으로 거래 (한 명이 눌러 전체가 예약되는 걸 막음)
+    html += `<div class="qty-notice">📦 여러 개 있는 상품이에요. 아래 <b>문의</b>를 남기거나 셀러에게 연락해서 구매해주세요.</div>`;
     contact.innerHTML = contactButtonHtml(item);
   } else if (item.buy_now_available) {
     html += `<div id="buyer-slot" class="ph-no-capture">${buyerBoxHtml()}</div>
