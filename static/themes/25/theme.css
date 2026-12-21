@@ -806,7 +806,7 @@ select,
 .showcase-track { padding: 0 20px; gap: 6px; }
 
 .showcase-card {
-  --showcase-card: 120px;
+  --showcase-card: 160px;  /* 사진을 크게 (예전 120px) */
   box-sizing: border-box;
   padding: 6px 6px 8px;
   background: #3a322e;
@@ -859,5 +859,6 @@ select,
 .like-btn.detail-like.liked { color: var(--brand); }
 .like-btn .like-count { font-family: var(--serif); font-weight: 600; font-size: 13px; }
 
-.showcase-seller { font-family: var(--serif-ko); color: #f3e9dc; }
-.showcase-card.group-start:not(:first-child)::before { border-left-color: rgba(243, 233, 220, 0.35); }
+/* 진열대 셀러 이름표는 숨기고 사진을 크게 (셀러 묶음은 간격·점선으로 구분) */
+.showcase-seller { display: none; }
+.showcase-card.group-start:not(:first-child)::before { border-left-color: rgba(243, 233, 220, 0.35); top: 8px; bottom: 8px; }
