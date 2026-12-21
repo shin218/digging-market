@@ -794,7 +794,7 @@ select,
 .showcase-track { gap: 14px; padding-bottom: 12px; }
 
 .showcase-card {
-  --showcase-card: 128px;
+  --showcase-card: 168px;  /* 사진을 크게 (예전 128px) */
   box-sizing: border-box;
   padding: 7px 7px 9px;
   background: #fff;
@@ -803,8 +803,7 @@ select,
   box-shadow: var(--pop);
 }
 
-.showcase-card:nth-child(odd) { transform: rotate(-2deg); }
-.showcase-card:nth-child(even) { transform: rotate(2deg) translateY(4px); }
+/* 카드는 똑바로 세운다 (예전엔 ±2° 기울임) */
 
 .showcase-photo { border-radius: 10px; border: var(--line); }
 .showcase-title { font-family: var(--round); font-size: 13px; }
@@ -866,3 +865,7 @@ select,
 .detail-seller .seller-tag { background: #fff; color: var(--ink); }
 .detail-seller .booth-tag { background: var(--ink); color: #fff; }
 .detail-seller .seller-tag + .booth-tag::before { content: none; }
+
+/* 진열대 셀러 이름표는 26일에서는 숨긴다: 사진을 크게 보여주는 쪽으로 (셀러 묶음은 간격·점선으로 구분) */
+.showcase-seller { display: none; }
+.showcase-card.group-start:not(:first-child)::before { top: 8px; bottom: 8px; }
