@@ -368,13 +368,10 @@ select,
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.item-card:nth-child(4n + 1) { transform: rotate(-1.2deg); }
-.item-card:nth-child(4n + 2) { transform: rotate(1deg); }
-.item-card:nth-child(4n + 3) { transform: rotate(0.8deg); }
-.item-card:nth-child(4n) { transform: rotate(-0.8deg); }
+/* 둘러보기 카드는 똑바로 세운다 (예전엔 ±1° 기울임) */
 
 .item-card:hover {
-  transform: rotate(0deg) translate(-1px, -1px);
+  transform: translate(-1px, -1px);
   box-shadow: 4px 4px 0 var(--ink);
   border-color: var(--ink);
 }
