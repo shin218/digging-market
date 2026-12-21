@@ -91,6 +91,15 @@
     } catch (e) {}
   }
 
+  // 안드로이드 크롬: '앱 설치' 조건(한 번 이상 터치 + 30초 이상 머묾 등)이 채워지면 이 이벤트가 온다.
+  // 크롬이 알아서 띄우는 작은 배너는 잘 안 보이므로, 받아 두었다가 우리 버튼으로 설치 창을 띄운다
+  var installPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    installPrompt = e;
+    if (typeof window.onInstallReady === 'function') window.onInstallReady();
+  });
+
   // 이 스크립트는 <head>에서 읽히므로 탭이 화면에 생긴 뒤에 붙인다
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupPush);
   else setupPush();
@@ -108,7 +117,10 @@
     var standalone = navigator.standalone === true ||
       (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
     var supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-    var box, registration = null, publicKey = null;
+    var isAndroid = /Android/.test(ua);
+    // 카톡·인스타 등 앱 안의 브라우저에서는 홈 화면 추가도, 알림도 안 된다
+    var inApp = /KAKAOTALK/i.test(ua) ? 'kakao' : (/Instagram|FBAN|FBAV|NAVER\(inapp|Line\//.test(ua) ? 'other' : '');
+    var box, installBox, registration = null, publicKey = null;
 
     function mount() {
       var tabs = document.getElementById('seller-tabs');
@@ -198,7 +210,58 @@
         });
     }
 
+    function renderInApp() {
+      var appName = inApp === 'kakao' ? '카카오톡' : '이 앱';
+      if (isAndroid) {
+        show('<span>🔔 ' + appName + ' 안에서는 문의 알림을 켤 수 없어요. <b>크롬</b>으로 열어주세요</span>' +
+          '<button type="button" class="push-btn" id="open-chrome">크롬으로 열기</button>', 'is-guide');
+        document.getElementById('open-chrome').addEventListener('click', function () {
+          var here = location.href;
+          location.href = inApp === 'kakao'
+            ? 'kakaotalk://web/openExternal?url=' + encodeURIComponent(here)
+            : 'intent://' + here.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end';
+        });
+      } else {
+        show('<span>🔔 ' + appName + ' 안에서는 문의 알림을 켤 수 없어요. ' +
+          (inApp === 'kakao' ? '오른쪽 아래 <b>⋯</b> 또는 <b>공유</b> 버튼 → ' : '메뉴 → ') +
+          '<b>Safari로 열기</b> 후 홈 화면에 추가해주세요</span>', 'is-guide');
+      }
+    }
+
+    // 안드로이드: 홈 화면에 앱으로 추가하는 줄 (설치 창을 띄울 수 있으면 버튼, 아니면 크롬 메뉴 안내)
+    function renderInstall() {
+      if (!isAndroid || standalone || inApp) return;
+      if (storeGet('dm_install_closed') === '1') return;
+      if (!installBox) {
+        installBox = document.createElement('div');
+        installBox.className = 'push-box is-install';
+        box.insertAdjacentElement('afterend', installBox);
+      }
+      installBox.hidden = false;
+      if (installPrompt) {
+        installBox.innerHTML = '<span>📲 홈 화면에 앱으로 추가하면 아이콘에 새 문의가 표시돼요</span>' +
+          '<button type="button" class="push-btn" id="do-install">추가</button>';
+        document.getElementById('do-install').addEventListener('click', function () {
+          var ev = installPrompt;
+          installPrompt = null;
+          ev.prompt();
+          ev.userChoice.then(function (r) { if (r.outcome === 'accepted') installBox.hidden = true; })
+            .catch(function () {});
+        });
+      } else {
+        installBox.innerHTML = '<span>📲 앱처럼 쓰려면 크롬 메뉴 <b>⋮</b> → <b>홈 화면에 추가</b>(또는 앱 설치)</span>' +
+          '<button type="button" class="push-close" aria-label="닫기">×</button>';
+        installBox.querySelector('.push-close').addEventListener('click', function () {
+          storeSet('dm_install_closed', '1');
+          installBox.hidden = true;
+        });
+      }
+    }
+
     if (!mount()) return;
+    if (inApp) return renderInApp();
+    window.onInstallReady = renderInstall;
+    renderInstall();
     if (!supported) {
       if (isIOS && !standalone) renderIOSGuide();
       return;
