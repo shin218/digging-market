@@ -149,6 +149,25 @@
       return out;
     }
 
+    function sameKey(sub) {
+      try {
+        var used = sub.options && sub.options.applicationServerKey;
+        if (!used) return true;  // 알 수 없으면 일단 믿는다
+        var a = new Uint8Array(used), b = keyBytes(publicKey);
+        if (a.length !== b.length) return false;
+        for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+        return true;
+      } catch (e) { return true; }
+    }
+
+    function resetSubscription() {
+      if (!registration) return renderOff();
+      registration.pushManager.getSubscription()
+        .then(function (sub) { return sub ? sub.unsubscribe() : null; })
+        .catch(function () {})
+        .then(renderOff);
+    }
+
     function save(sub) {
       return fetch('/api/sellers/' + enc + '/push', {
         method: 'POST',
@@ -171,11 +190,23 @@
         btn.disabled = true;
         btn.textContent = '보내는 중…';
         fetch('/api/sellers/' + enc + '/push/test', { method: 'POST' })
-          .then(function (res) { return res.ok ? '보냈어요 ✓' : '실패 · 다시 켜주세요'; })
-          .catch(function () { return '실패 · 다시 켜주세요'; })
+          .then(function (res) {
+            if (res.ok) return '보냈어요 ✓';
+            return res.json().then(function (j) {
+              var reason = j && j.detail && j.detail.reason;
+              // 구독이 없어졌으면(404/410·구독 없음) 다시 켤 수 있게 '알림 받기'로 돌아간다
+              if (!reason || /404|410|구독 없음/.test(reason)) {
+                resetSubscription();
+                return null;
+              }
+              return '실패 (' + reason + ')';
+            });
+          })
+          .catch(function () { return '실패 · 잠시 후 다시'; })
           .then(function (msg) {
+            if (msg === null) return;
             btn.textContent = msg;
-            setTimeout(function () { btn.disabled = false; btn.textContent = '테스트 알림'; }, 4000);
+            setTimeout(function () { btn.disabled = false; btn.textContent = '테스트 알림'; }, 6000);
           });
       });
     }
@@ -277,6 +308,10 @@
       return registration.pushManager.getSubscription();
     }).then(function (sub) {
       if (sub && Notification.permission === 'granted') {
+        if (!sameKey(sub)) {
+          // 예전 알림 키로 만든 구독이면 서버가 보낼 수 없다 → 지우고 다시 받게 한다
+          return sub.unsubscribe().catch(function () {}).then(renderOff);
+        }
         save(sub).catch(function () {});  // 서버에서 지워졌을 수도 있으니 다시 저장 (같은 주소면 덮어씀)
         renderOn();
       } else {
