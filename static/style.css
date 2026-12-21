@@ -2184,3 +2184,89 @@ body.ai-busy { overflow: hidden; }
 .status-chip.status-reserved { background: rgba(230, 150, 30, 0.15); color: #a6620a; }
 .status-chip.status-sold_out { background: rgba(0, 0, 0, 0.08); color: var(--ink); }
 .status-chip.status-unsold { background: rgba(220, 60, 50, 0.1); color: var(--danger); }
+
+
+/* ---- 수량: 손님 화면 'N개 남음', 셀러 −/+ ---- */
+.qty-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.price-panel .row .qty-tag { margin-left: auto; }
+.price-panel .row { display: flex; align-items: center; }
+.qty-notice {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.04);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.qty-stepper {
+  display: flex;
+  align-items: stretch;
+  width: 150px;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #fff;
+}
+.qty-stepper button {
+  width: 44px;
+  margin: 0;
+  border: 0;
+  background: rgba(0, 0, 0, 0.04);
+  font-size: 20px;
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: none;
+}
+.qty-stepper { height: 48px; margin-bottom: 6px; }
+.qty-stepper button { height: 100%; padding: 0; border-radius: 0; }
+.qty-stepper input,
+.qty-stepper input:focus {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0;
+  box-shadow: none !important;
+  background: transparent;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+}
+.qty-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.qty-control b { min-width: 32px; text-align: center; color: var(--ink); font-size: 13px; }
+.qty-control button {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid var(--border);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+}
+.qty-control button:disabled { opacity: 0.35; cursor: default; }

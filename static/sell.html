@@ -110,6 +110,16 @@
       <input type="text" inputmode="numeric" id="price" placeholder="예: 15,000" />
       <p class="field-hint" id="price-hint">구매자가 이 가격에 바로 구매할 수 있어요. 구매되면 '예약중'으로 바뀌고 구매자 연락처가 전달돼요.</p>
 
+      <div id="quantity-field">
+        <label>수량</label>
+        <div class="qty-stepper">
+          <button type="button" data-step="-1" aria-label="수량 줄이기">−</button>
+          <input type="text" inputmode="numeric" id="quantity" value="1" aria-label="수량" />
+          <button type="button" data-step="1" aria-label="수량 늘리기">+</button>
+        </div>
+        <p class="field-hint" id="quantity-hint"></p>
+      </div>
+
       <div id="auction-fields" style="display:none;">
         <label>경매 기간</label>
         <select id="auction-minutes" class="select-field">
@@ -312,12 +322,42 @@ document.querySelectorAll('#sale-type-toggle button').forEach(btn => {
     document.querySelectorAll('#sale-type-toggle button').forEach(b => b.classList.toggle('active', b === btn));
     const isAuction = saleType === 'auction';
     document.getElementById('auction-fields').style.display = isAuction ? 'block' : 'none';
+    document.getElementById('quantity-field').style.display = isAuction ? 'none' : 'block';
     document.getElementById('price-label').textContent = isAuction ? '시작가 (원)' : '가격 (원)';
     document.getElementById('price-hint').textContent = isAuction
       ? '첫 입찰은 시작가부터 받아요. 마감 시 최고 입찰자에게 낙찰되고, 낙찰자 연락처가 전달돼요.'
       : "구매자가 이 가격에 바로 구매할 수 있어요. 구매되면 '예약중'으로 바뀌고 구매자 연락처가 전달돼요.";
+    if (!isAuction) updateQuantityHint();
   });
 });
+
+// ---- 수량: 1개면 지금처럼 즉시구매, 2개 이상이면 즉시구매 없이 문의로 거래 ----
+const quantityInput = document.getElementById('quantity');
+function getQuantity() {
+  const n = parseInt(quantityInput.value.replace(/[^\d]/g, ''), 10);
+  return Math.min(999, Math.max(1, isNaN(n) ? 1 : n));
+}
+function updateQuantityHint() {
+  const many = getQuantity() >= 2;
+  document.getElementById('quantity-hint').textContent = many
+    ? "2개 이상이면 손님 화면에 'N개 남음'이 보이고, 즉시구매 대신 문의로 거래해요. 팔릴 때마다 '내 상품'에서 수량을 줄여주세요."
+    : '여러 개 있는 상품이면 수량을 늘려주세요.';
+  document.getElementById('price-hint').textContent = many
+    ? '손님은 문의를 남기거나 연락해서 구매해요. 수량이 0이 되면 자동으로 판매완료돼요.'
+    : "구매자가 이 가격에 바로 구매할 수 있어요. 구매되면 '예약중'으로 바뀌고 구매자 연락처가 전달돼요.";
+}
+document.querySelectorAll('.qty-stepper button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    quantityInput.value = Math.min(999, Math.max(1, getQuantity() + Number(btn.dataset.step)));
+    updateQuantityHint();
+  });
+});
+quantityInput.addEventListener('input', () => {
+  quantityInput.value = quantityInput.value.replace(/[^\d]/g, '').slice(0, 3);
+  updateQuantityHint();
+});
+quantityInput.addEventListener('blur', () => { quantityInput.value = getQuantity(); updateQuantityHint(); });
+updateQuantityHint();
 
 const MAX_PHOTO_MB = 20;  // 장당, 서버 제한과 같게 (프로RAW 같은 초대형 파일 방지)
 const UPLOAD_SIDE = 2560;  // 올리기 전에 폰에서 긴 변을 이만큼으로 줄인다 (서버 보관 크기와 같음)
@@ -574,6 +614,7 @@ document.getElementById('sell-form').addEventListener('submit', async (e) => {
   formData.append('description', document.getElementById('description').value);
   formData.append('price', getRawPrice());
   formData.append('sale_type', saleType);
+  if (saleType !== 'auction') formData.append('quantity', getQuantity());
   if (saleType === 'auction') {
     formData.append('auction_minutes', document.getElementById('auction-minutes').value);
     if (buyNowRaw) formData.append('buy_now_price', buyNowRaw);

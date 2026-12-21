@@ -292,6 +292,9 @@ def init_db():
     # 상품 사진 여러 장 (JSON 배열, 첫 장이 대표 = image_path). 예전 상품은 비어 있고 image_path 한 장만 있다
     if "images" not in existing_cols:
         conn.execute("ALTER TABLE items ADD COLUMN images TEXT")
+    # 남은 수량 (고정가만). 2개 이상이면 즉시구매 없이 문의로 거래하고, 셀러가 팔릴 때마다 직접 줄인다
+    if "quantity" not in existing_cols:
+        conn.execute("ALTER TABLE items ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1")
 
     # 입찰 기록은 insert-only (수정/취소 없음)
     conn.execute(
@@ -412,6 +415,7 @@ TIME_FMT = "%Y-%m-%d %H:%M:%S"  # SQLite CURRENT_TIMESTAMP와 같은 UTC 포맷
 AUCTION_DURATIONS_MIN = (10, 30, 60, 120, 240, 1440, 4320)  # 10분 ~ 3일
 ANTI_SNIPING_WINDOW = timedelta(minutes=3)  # 마감 3분 안에 입찰이 들어오면 마감을 3분 뒤로 연장
 MAX_PRICE = 100_000_000
+MAX_QUANTITY = 999
 
 
 def now_utc() -> datetime:
@@ -456,7 +460,8 @@ def can_buy_now(item: dict, now: datetime) -> bool:
     if item["status"] != "available":
         return False
     if item["sale_type"] == "fixed":
-        return True
+        # 수량이 여러 개면 한 사람이 눌러도 전체가 예약되지 않도록 즉시구매를 막는다 (문의로 거래)
+        return (item.get("quantity") or 1) <= 1
     # 경매: 즉시구매가가 있고, 아직 아무도 입찰하지 않았을 때만 (첫 입찰이 들어오면 즉시구매 마감)
     return bool(item["buy_now_price"]) and item["bid_count"] == 0 and is_auction_open(item, now)
 
@@ -1178,6 +1183,7 @@ async def create_item(
     sale_type: str = Form("fixed"),  # fixed | auction
     buy_now_price: Optional[int] = Form(None),  # 경매일 때만, 선택
     auction_minutes: Optional[int] = Form(None),  # 경매일 때만, 필수
+    quantity: int = Form(1),  # 고정가만. 경매는 항상 1
     background_tasks: BackgroundTasks = None,
 ):
     seller = get_seller_by_token(token)
@@ -1202,8 +1208,12 @@ async def create_item(
         auction_end_at = fmt_time(now_utc() + timedelta(minutes=auction_minutes))
     elif sale_type == "fixed":
         buy_now_price = None  # 고정가 상품은 price로 즉시구매
+        if not 1 <= quantity <= MAX_QUANTITY:
+            raise HTTPException(status_code=400, detail="수량을 다시 확인해주세요")
     else:
         raise HTTPException(status_code=400, detail="잘못된 판매 방식입니다")
+    if sale_type == "auction":
+        quantity = 1
 
     seller_name = seller["seller_name"]
     booth_number = seller["booth_number"]
@@ -1249,8 +1259,8 @@ async def create_item(
         """
         INSERT INTO items
         (id, seller_token, seller_name, booth_number, category, title, description, price, image_path, contact_link,
-         sale_type, buy_now_price, auction_end_at, images)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         sale_type, buy_now_price, auction_end_at, images, quantity)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             item_id,
@@ -1267,6 +1277,7 @@ async def create_item(
             buy_now_price,
             auction_end_at,
             json.dumps(image_paths),
+            quantity,
         ),
     )
     conn.commit()
@@ -1393,6 +1404,9 @@ def update_status(item_id: str, payload: ItemStatusUpdate):
             "UPDATE items SET status = ?, version = version + 1 WHERE id = ?",
             (payload.status, item_id),
         )
+        if payload.status != "sold_out" and (item.get("quantity") or 0) == 0:
+            # 수량 0(판매완료)에서 다시 판매중/예약중으로 돌리면 최소 1개는 있는 것으로
+            tx.execute("UPDATE items SET quantity = 1 WHERE id = ?", (item_id,))
     return {"status": payload.status}
 
 
@@ -1402,6 +1416,7 @@ class ItemUpdate(BaseModel):
     title: str
     description: str = ""
     price: int
+    quantity: Optional[int] = None  # 안 보내면 그대로 (예전 화면 호환)
 
 
 @app.patch("/api/items/{item_id}")
@@ -1424,8 +1439,54 @@ def edit_item(item_id: str, payload: ItemUpdate):
             "UPDATE items SET category = ?, title = ?, description = ?, price = ?, version = version + 1 WHERE id = ?",
             (payload.category, payload.title, payload.description, payload.price, item_id),
         )
+        if payload.quantity is not None and payload.quantity != (item.get("quantity") or 1):
+            apply_quantity(tx, item, payload.quantity)
         row = tx.execute("SELECT * FROM item_view WHERE id = ?", (item_id,)).fetchone()
     return public_item(row)
+
+
+def apply_quantity(tx, item: dict, quantity: int):
+    """수량을 바꾸고 상태를 맞춘다: 0개 → 판매완료, 판매완료였다가 다시 늘리면 → 판매중.
+    즉시구매로 예약된 거래가 걸려 있으면(한 사람 = 상품 전체) 수량을 바꾸지 않는다."""
+    if item["sale_type"] != "fixed":
+        raise HTTPException(status_code=400, detail="경매 상품은 수량을 바꿀 수 없어요")
+    if not 0 <= quantity <= MAX_QUANTITY:
+        raise HTTPException(status_code=400, detail="수량을 다시 확인해주세요")
+    active = tx.execute(
+        "SELECT 1 FROM orders WHERE item_id = ? AND status = 'pending'", (item["id"],)
+    ).fetchone()
+    if active and quantity != (item.get("quantity") or 1):
+        raise HTTPException(status_code=409, detail="즉시구매로 예약된 거래가 있어요. 거래를 먼저 마무리해주세요")
+    status = item["status"]
+    if quantity == 0:
+        status = "sold_out"
+    elif status == "sold_out":
+        status = "available"
+        # 판매완료로 닫혔던 즉시구매 거래가 있으면 그대로 둔다 (그 1개는 이미 팔림)
+    tx.execute(
+        "UPDATE items SET quantity = ?, status = ?, version = version + 1 WHERE id = ?",
+        (quantity, status, item["id"]),
+    )
+
+
+class ItemQuantityUpdate(BaseModel):
+    token: str
+    quantity: int
+
+
+@app.patch("/api/items/{item_id}/quantity")
+def update_quantity(item_id: str, payload: ItemQuantityUpdate):
+    """셀러 '내 상품'의 −/+ 버튼. 팔릴 때마다 셀러가 줄이고, 0이 되면 판매완료"""
+    with write_tx() as tx:
+        row = tx.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다")
+        item = dict(row)
+        if item["seller_token"] != payload.token:
+            raise HTTPException(status_code=403, detail="본인이 등록한 상품만 관리할 수 있어요")
+        apply_quantity(tx, item, payload.quantity)
+        updated = tx.execute("SELECT * FROM item_view WHERE id = ?", (item_id,)).fetchone()
+    return public_item(updated)
 
 
 @app.delete("/api/items/{item_id}")
@@ -1583,6 +1644,8 @@ def buy_now(item_id: str, payload: BuyerIn):
                 raise HTTPException(status_code=409, detail="입찰이 시작돼서 즉시구매가 마감됐어요")
             price = item["buy_now_price"]
         else:
+            if (item.get("quantity") or 1) > 1:
+                raise HTTPException(status_code=409, detail="수량이 여러 개인 상품은 문의로 거래해주세요")
             price = item["price"]
 
         # 조건부 UPDATE: 입찰/다른 즉시구매가 먼저 반영됐다면 version이 달라져 0건 갱신

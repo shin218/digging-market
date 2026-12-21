@@ -335,6 +335,37 @@ function statusControlHtml(item) {
     </select>`;
 }
 
+/** 고정가 상품의 남은 수량 −/+ (팔릴 때마다 셀러가 줄임, 0이면 판매완료) */
+function quantityControlHtml(item) {
+  if (item.sale_type === 'auction') return '';
+  const qty = item.status === 'sold_out' && !item.quantity ? 0 : (item.quantity ?? 1);
+  const locked = item.order && item.order.status === 'pending';
+  return `
+    <div class="qty-control">
+      <span>남은 수량</span>
+      <button type="button" onclick="changeQuantity('${item.id}', ${qty - 1})" ${qty <= 0 || locked ? 'disabled' : ''} aria-label="수량 줄이기">−</button>
+      <b>${qty}개</b>
+      <button type="button" onclick="changeQuantity('${item.id}', ${qty + 1})" ${locked ? 'disabled' : ''} aria-label="수량 늘리기">+</button>
+    </div>`;
+}
+
+async function changeQuantity(itemId, quantity) {
+  if (quantity < 0) return;
+  if (quantity === 0 && !confirm('마지막 1개가 팔렸나요? 수량이 0이 되면 판매완료로 바뀌어요.')) return;
+  try {
+    const res = await fetch(`/api/items/${itemId}/quantity`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, quantity })
+    });
+    if (!res.ok) throw new Error(await readError(res, '수량 변경 중 오류가 발생했어요'));
+    showToast(quantity === 0 ? '판매완료로 바뀌었어요' : `남은 수량 ${quantity}개`);
+  } catch (err) {
+    showToast(err.message || '수량 변경 중 오류가 발생했어요');
+  }
+  loadMyItems();
+}
+
 function saleInfoHtml(item) {
   if (item.sale_type !== 'auction') {
     return `${categoryIcon(item.category)} ${escapeHtml(item.category)} · ${won(item.price)}`;
@@ -381,6 +412,7 @@ function renderItemCard(item) {
           <p style="margin:0; font-weight:600; font-size:13px;"><a class="item-preview-link item-preview-title" href="${previewUrl(item)}">${escapeHtml(item.title)} <span class="item-preview-hint">미리보기 ›</span></a></p>
           <p style="margin:3px 0 0; font-size:12px; color:var(--muted);">${saleInfoHtml(item)}</p>
           <p class="item-stats">👀 조회 ${item.views || 0} · ♥ ${item.likes || 0}</p>
+          ${quantityControlHtml(item)}
         </div>
         ${statusControlHtml(item)}
       </div>
