@@ -1391,6 +1391,57 @@ button:disabled {
 
 .seller-tabs .inquiry-count[hidden] { display: none; }
 
+/* 문의 알림 안내 줄 (셀러 탭 아래) */
+.push-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -10px 0 18px;
+  padding: 10px 12px;
+  background: #fff;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.push-box[hidden] { display: none; }
+.push-box > span { flex: 1; min-width: 0; }
+.push-box button { width: auto; margin: 0; flex: none; min-height: 0; box-shadow: none; }
+.push-box.is-on { color: var(--muted); padding: 8px 12px; }
+.push-box.is-muted { color: var(--muted); }
+.push-btn {
+  flex: none;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.push-btn:disabled { opacity: 0.6; }
+.push-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.push-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  cursor: pointer;
+}
+
 .tab-count {
   display: inline-flex;
   align-items: center;

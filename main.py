@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, BackgroundTasks
 from fastapi.responses import Response, FileResponse
@@ -331,6 +332,20 @@ def init_db():
         "ON orders(item_id) WHERE status != 'canceled'"
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_token)")
+
+    # ---- 문의 알림(웹 푸시): 셀러 폰(브라우저)마다 구독 1건 ----
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS push_subscriptions (
+            endpoint TEXT PRIMARY KEY,
+            seller_token TEXT NOT NULL,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_push_seller ON push_subscriptions(seller_token)")
 
     # ---- 문의 남기기: 구매자 → 셀러 단방향. 셀러는 구매자가 남긴 연락처로 앱 밖에서 답한다 ----
     conn.execute(
@@ -1880,7 +1895,7 @@ class InquiryIn(BuyerIn):
 
 
 @app.post("/api/items/{item_id}/inquiries")
-def create_inquiry(item_id: str, payload: InquiryIn):
+def create_inquiry(item_id: str, payload: InquiryIn, request: Request, background: BackgroundTasks):
     buyer = validate_buyer(payload)
     message = (payload.message or "").strip()
     if not message:
@@ -1894,7 +1909,7 @@ def create_inquiry(item_id: str, payload: InquiryIn):
         )
     now = now_utc()
     with write_tx() as tx:
-        item = tx.execute("SELECT id, seller_token, status FROM items WHERE id = ?", (item_id,)).fetchone()
+        item = tx.execute("SELECT id, seller_token, status, title FROM items WHERE id = ?", (item_id,)).fetchone()
         if not item:
             raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다")
         if item["status"] == "sold_out":
@@ -1923,6 +1938,10 @@ def create_inquiry(item_id: str, payload: InquiryIn):
             (inquiry_id, item_id, item["seller_token"], buyer["buyer_token"], buyer["buyer_name"],
              buyer["buyer_contact"], message, int(payload.is_private), fmt_time(now)),
         )
+    background.add_task(
+        notify_new_inquiry, item["seller_token"], item["title"], message, bool(payload.is_private),
+        push_subject(request),
+    )
     return {"id": inquiry_id, "status": "open"}
 
 
@@ -1943,6 +1962,198 @@ def seller_inquiries(token: str):
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+# ---------------- 문의 알림 (웹 푸시) ----------------
+# 셀러가 홈 화면에 추가한 웹앱(아이폰 iOS 16.4+) 또는 크롬(갤럭시)에서 '문의 알림 받기'를 누르면 구독이 저장되고,
+# 새 문의가 들어올 때마다 그 셀러의 구독들로 알림을 보낸다. 아이콘 숫자는 답을 기다리는 문의 수.
+VAPID_FILE = DATA_DIR / "vapid.json"
+_vapid_cache: dict = {}
+
+
+def vapid_keys() -> dict:
+    """VAPID 키 한 쌍. 환경변수가 있으면 쓰고, 없으면 처음 한 번 만들어 DATA_DIR에 저장한다
+    (키가 바뀌면 기존 구독이 전부 무효가 되므로 디스크에 보관)"""
+    if _vapid_cache:
+        return _vapid_cache
+    pem, public = os.environ.get("VAPID_PRIVATE_PEM"), os.environ.get("VAPID_PUBLIC_KEY")
+    if not (pem and public):
+        if VAPID_FILE.exists():
+            saved = json.loads(VAPID_FILE.read_text(encoding="utf-8"))
+            pem, public = saved["private_pem"], saved["public_key"]
+        else:
+            from cryptography.hazmat.primitives import serialization
+            from cryptography.hazmat.primitives.asymmetric import ec
+
+            key = ec.generate_private_key(ec.SECP256R1())
+            pem = key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+            ).decode()
+            raw = key.public_key().public_bytes(
+                serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+            )
+            public = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+            VAPID_FILE.write_text(json.dumps({"private_pem": pem, "public_key": public}), encoding="utf-8")
+    _vapid_cache.update({"private_pem": pem, "public_key": public})
+    return _vapid_cache
+
+
+def push_subject(request: Request) -> str:
+    """푸시 서버(애플 등)에 알리는 발신자. 실제 사이트 주소를 쓴다 (localhost는 애플이 거절)"""
+    subject = os.environ.get("VAPID_SUBJECT")
+    if subject:
+        return subject
+    host = request.url.hostname or ""
+    if host in ("localhost", "127.0.0.1", "testserver") or not host:
+        return "mailto:noreply@example.com"
+    return f"https://{host}"
+
+
+def send_web_push(subscription: dict, payload: dict, subject: str) -> int:
+    """알림 1건 발송. 성공하면 201 같은 2xx, 구독이 사라졌으면 404/410을 돌려준다"""
+    from py_vapid import Vapid
+    from pywebpush import WebPushException, webpush
+
+    try:
+        res = webpush(
+            subscription_info=subscription,
+            data=json.dumps(payload, ensure_ascii=False),
+            vapid_private_key=Vapid.from_pem(vapid_keys()["private_pem"].encode()),
+            vapid_claims={"sub": subject},
+            ttl=24 * 60 * 60,
+            headers={"Urgency": "high"},
+            timeout=10,
+        )
+        return res.status_code
+    except WebPushException as e:
+        return e.response.status_code if e.response is not None else 0
+
+
+def open_inquiry_count(conn, seller_token: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) c FROM inquiries WHERE seller_token = ? AND status = 'open' AND COALESCE(hidden, 0) = 0",
+        (seller_token,),
+    ).fetchone()["c"]
+
+
+def push_to_seller(seller_token: str, payload: dict, subject: str) -> int:
+    """셀러의 모든 구독으로 발송하고, 없어진 구독은 지운다. 보낸 건수를 돌려준다"""
+    conn = get_db()
+    subs = conn.execute(
+        "SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE seller_token = ?", (seller_token,)
+    ).fetchall()
+    conn.close()
+    sent, gone = 0, []
+    for sub in subs:
+        info = {"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}}
+        try:
+            status = send_web_push(info, payload, subject)
+        except Exception as e:  # 알림 실패가 문의 저장을 막으면 안 된다
+            print(f"[푸시 실패] {type(e).__name__}: {e}", flush=True)
+            continue
+        if status in (404, 410):
+            gone.append(sub["endpoint"])
+        elif 200 <= status < 300:
+            sent += 1
+        else:
+            print(f"[푸시 실패] status={status}", flush=True)
+    if gone:
+        with write_tx() as tx:
+            tx.executemany("DELETE FROM push_subscriptions WHERE endpoint = ?", [(e,) for e in gone])
+    return sent
+
+
+def market_icon() -> str:
+    market_id = current_market_id()
+    if (THEMES_DIR / market_id / "icons" / "icon-192.png").exists():
+        return f"/static/themes/{market_id}/icons/icon-192.png"
+    return "/static/icons/icon-192.png"
+
+
+def seller_inbox_url(seller_token: str) -> str:
+    return f"/my?token={seller_token}&tab=inquiries"
+
+
+def notify_new_inquiry(seller_token: str, item_title: str, message: str, is_private: bool, subject: str):
+    conn = get_db()
+    count = open_inquiry_count(conn, seller_token)
+    conn.close()
+    # 잠금화면에 그대로 보이므로, 셀러에게만 보이는 문의는 내용(연락처가 들어 있을 수 있음)을 숨긴다
+    body = "🔒 셀러에게만 보이는 문의예요. 눌러서 확인하세요" if is_private else message[:120]
+    push_to_seller(seller_token, {
+        "title": f"새 문의 · {item_title}",
+        "body": body,
+        "url": seller_inbox_url(seller_token),
+        "badge": count,
+        "tag": "inquiry",
+        "icon": market_icon(),
+    }, subject)
+
+
+class PushKeysIn(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str
+    keys: PushKeysIn
+
+
+class PushEndpointIn(BaseModel):
+    endpoint: str
+
+
+@app.get("/api/push/public-key")
+def push_public_key():
+    return {"key": vapid_keys()["public_key"]}
+
+
+@app.post("/api/sellers/{token}/push")
+def subscribe_push(token: str, payload: PushSubscriptionIn):
+    if not get_seller_by_token(token):
+        raise HTTPException(status_code=403, detail="유효하지 않은 셀러 토큰입니다")
+    if not payload.endpoint.startswith("https://") or len(payload.endpoint) > 1000:
+        raise HTTPException(status_code=400, detail="알림 주소가 올바르지 않아요")
+    with write_tx() as tx:
+        tx.execute(
+            """
+            INSERT INTO push_subscriptions (endpoint, seller_token, p256dh, auth, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(endpoint) DO UPDATE SET seller_token = excluded.seller_token,
+                p256dh = excluded.p256dh, auth = excluded.auth
+            """,
+            (payload.endpoint, token, payload.keys.p256dh, payload.keys.auth, fmt_time(now_utc())),
+        )
+    return {"ok": True}
+
+
+@app.delete("/api/sellers/{token}/push")
+def unsubscribe_push(token: str, payload: PushEndpointIn):
+    with write_tx() as tx:
+        tx.execute("DELETE FROM push_subscriptions WHERE endpoint = ? AND seller_token = ?", (payload.endpoint, token))
+    return {"ok": True}
+
+
+@app.post("/api/sellers/{token}/push/test")
+def test_push(token: str, request: Request):
+    """셀러가 알림이 제대로 오는지 직접 확인하는 버튼"""
+    if not get_seller_by_token(token):
+        raise HTTPException(status_code=403, detail="유효하지 않은 셀러 토큰입니다")
+    conn = get_db()
+    count = open_inquiry_count(conn, token)
+    conn.close()
+    sent = push_to_seller(token, {
+        "title": "🔔 알림 테스트",
+        "body": "이렇게 새 문의 알림이 와요!",
+        "url": seller_inbox_url(token),
+        "badge": count,
+        "tag": "test",
+        "icon": market_icon(),
+    }, push_subject(request))
+    if not sent:
+        raise HTTPException(status_code=409, detail="알림을 보낼 수 없어요. '문의 알림 받기'를 다시 눌러주세요")
+    return {"sent": sent}
 
 
 class InquiryStatusIn(BaseModel):
@@ -2106,8 +2317,9 @@ ASSET_VERSION = _asset_version()
 ASSET_LINK = re.compile(r'((?:href|src)="/static/[^"?]+\.(?:css|js))"')
 
 
-def render_page(filename: str, status_code: int = 200) -> HTMLResponse:
-    """정적 HTML에 현재 마켓의 이름·색·테마를 입혀서 내려준다."""
+def render_page(filename: str, status_code: int = 200, seller_token: Optional[str] = None) -> HTMLResponse:
+    """정적 HTML에 현재 마켓의 이름·색·테마를 입혀서 내려준다.
+    seller_token이 있으면(셀러 화면) 홈 화면에 추가했을 때 그 셀러의 문의 화면으로 열리는 manifest를 건다."""
     market_id = current_market_id()
     market = MARKETS[market_id]
     page = (BASE_DIR / "static" / filename).read_text(encoding="utf-8")
@@ -2115,7 +2327,14 @@ def render_page(filename: str, status_code: int = 200) -> HTMLResponse:
 
     page = page.replace("Digging Market", name)
     page = page.replace('content="#A85A45"', f'content="{market["theme_color"]}"')
-    page = page.replace('href="/static/manifest.json"', 'href="/manifest.webmanifest"')
+    manifest_href = "/manifest.webmanifest"
+    if seller_token:
+        manifest_href += "?seller=" + quote(seller_token, safe="")
+        page = page.replace(
+            f'name="apple-mobile-web-app-title" content="{name}"',
+            f'name="apple-mobile-web-app-title" content="{html.escape(market["short_name"])} 셀러"',
+        )
+    page = page.replace('href="/static/manifest.json"', f'href="{manifest_href}"')
     page = page.replace("<body>", f'<body data-market="{market_id}">', 1)
 
     theme_dir = THEMES_DIR / market_id
@@ -2143,7 +2362,7 @@ def render_page(filename: str, status_code: int = 200) -> HTMLResponse:
 
 
 @app.get("/manifest.webmanifest")
-def serve_manifest():
+def serve_manifest(seller: Optional[str] = None):
     market = current_market()
     manifest = json.loads((BASE_DIR / "static" / "manifest.json").read_text(encoding="utf-8"))
     market_id = current_market_id()
@@ -2157,7 +2376,26 @@ def serve_manifest():
         "theme_color": market["theme_color"],
         "background_color": market["background_color"],
     })
+    if seller and get_seller_by_token(seller):
+        # 셀러 화면에서 홈 화면에 추가하면 고객 메인이 아니라 그 셀러의 문의 화면으로 열린다
+        # (아이폰 홈 화면 앱은 사파리와 저장 공간이 따로라 토큰을 주소에 담아야 한다)
+        manifest.update({
+            "id": "/seller",
+            "name": f"{market['name']} 셀러",
+            "short_name": f"{market['short_name']} 셀러",
+            "start_url": seller_inbox_url(seller),
+        })
     return JSONResponse(manifest, media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def serve_service_worker():
+    """알림용 서비스 워커. 사이트 전체(/)를 범위로 하려면 루트 경로에서 내려줘야 한다"""
+    return FileResponse(
+        BASE_DIR / "static" / "sw.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/")
@@ -2169,7 +2407,7 @@ def serve_index():
 def serve_sell(token: Optional[str] = None):
     if not token or not get_seller_by_token(token):
         return render_page("sell_denied.html", status_code=403)
-    return render_page("sell.html")
+    return render_page("sell.html", seller_token=token)
 
 
 @app.get("/feed")
@@ -2188,5 +2426,6 @@ def serve_admin():
 
 
 @app.get("/my")
-def serve_my():
-    return render_page("my.html")
+def serve_my(token: Optional[str] = None):
+    valid = token if token and get_seller_by_token(token) else None
+    return render_page("my.html", seller_token=valid)
