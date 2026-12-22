@@ -828,7 +828,7 @@ function renderFixedDetail(item) {
     </div>`;
 
   if (item.my_state === 'bought') {
-    html += `<div class="result-box">📌 내가 예약한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`;
+    html += `<div class="result-box">📌 내가 예약한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>${cancelReservationHtml(item)}`;
     contact.innerHTML = contactButtonHtml(item);
   } else if (hasMany(item)) {
     // 수량이 여러 개면 즉시구매 대신 문의·연락으로 거래 (한 명이 눌러 전체가 예약되는 걸 막음)
@@ -845,6 +845,37 @@ function renderFixedDetail(item) {
   body.innerHTML = html;
 }
 
+/** 내가 예약한 고정가 상품: 셀러가 판매완료로 닫기 전까지는 스스로 취소할 수 있다 */
+function cancelReservationHtml(item) {
+  if (item.sale_type === 'auction' || item.status !== 'reserved') return '';
+  return `<button type="button" class="btn-outline btn-block cancel-reservation" onclick="cancelReservation()">예약 취소</button>`;
+}
+
+async function cancelReservation() {
+  const item = detailItem;
+  if (!item) return;
+  if (!confirm('예약을 취소할까요?\n취소하면 바로 다른 분이 예약할 수 있고, 셀러에게도 알림이 가요.')) return;
+  try {
+    const res = await fetch(`/api/items/${encodeURIComponent(item.id)}/cancel-reservation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ buyer_token: getBuyer().token })
+    });
+    if (!res.ok) throw new Error(await readError(res, '취소하지 못했어요'));
+    dmTrack('reservation_canceled', { item_id: item.id, category: item.category });
+    showToast('예약을 취소했어요');
+    // 서버에서 최신 상태(판매중·예약 가능 여부)를 다시 받아 그린다
+    const latest = await fetch(`/api/items/${encodeURIComponent(item.id)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+    const fresh = { ...item, ...(latest || { status: 'available', buy_now_available: (item.quantity || 1) <= 1 }), my_state: null };
+    detailItem = fresh;
+    renderFixedDetail(fresh);
+    applyClosedLook(fresh, false);
+    loadItems();
+  } catch (err) {
+    showToast(err.message || '취소하지 못했어요');
+  }
+}
+
 async function checkMyPurchase(item) {
   try {
     const res = await fetch(`/api/items/${encodeURIComponent(item.id)}/bids?buyer_token=${encodeURIComponent(getBuyer().token)}`);
@@ -856,7 +887,7 @@ async function checkMyPurchase(item) {
     const slot = document.getElementById('closed-slot');
     if (slot) slot.innerHTML = item.sale_type === 'auction'
       ? `<div class="result-box">✅ 내가 구매한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`
-      : `<div class="result-box">📌 내가 예약한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`;
+      : `<div class="result-box">📌 내가 예약한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>${cancelReservationHtml(item)}`;
     document.getElementById('detail-contact').innerHTML = contactButtonHtml(item);
   } catch (err) {
     // 확인 실패 시엔 '내 것 아님'으로 보고 일반 안내 + 도장
@@ -1052,6 +1083,7 @@ async function submitBuyNow() {
         <div class="big">${won(price)}</div>
       </div>
       <div class="result-box ph-no-capture">${isFixed ? '📌 예약됐어요!' : '✅ 구매가 확정됐어요!'} 셀러에게 연락해서 거래를 마무리해주세요.<br>내 연락처(${escapeHtml(buyer.buyer_contact)})도 셀러에게 전달됐어요.</div>
+      ${isFixed ? cancelReservationHtml({ ...item, status: 'reserved' }) : ''}
     `;
     document.getElementById('detail-contact').innerHTML = contactButtonHtml(item);
     loadItems();
