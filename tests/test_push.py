@@ -147,3 +147,34 @@ def test_test_button_reports_failure_reason(client, seller, sent):
     sent.status[sub()["endpoint"]] = 410
     assert client.post(f"/api/sellers/{seller}/push/test").json()["detail"]["reason"] == "410"
     assert client.post(f"/api/sellers/{seller}/push/test").json()["detail"]["reason"] == "구독 없음"  # 410이면 지워짐
+
+
+def test_reservation_notifies_seller_without_contact(client, seller, sent):
+    clear_subs()
+    client.post(f"/api/sellers/{seller}/push", json=sub())
+    item_id = make_item(client, seller, title="필름 카메라", price=120000).json()["id"]
+    assert client.post(f"/api/items/{item_id}/buy-now",
+                       json=buyer(1, buyer_contact="010-1234-5678")).status_code == 200
+    payload = sent[-1][1]
+    assert payload["title"] == "📌 새 예약 · 필름 카메라"
+    assert "구매자1" in payload["body"] and "120,000원" in payload["body"]
+    assert "010" not in payload["body"]  # 연락처는 잠금화면에 안 보이게
+    assert payload["url"] == f"/my?token={seller}&tab=items"
+
+
+def test_auction_win_notifies_seller(client, seller, sent, monkeypatch):
+    import threading
+    from datetime import timedelta
+    clear_subs()
+    client.post(f"/api/sellers/{seller}/push", json=sub())
+    item_id = make_item(client, seller, title="LP 경매", sale_type="auction", auction_minutes=10).json()["id"]
+    assert client.post(f"/api/items/{item_id}/bids", json=buyer(2, amount=15000)).status_code == 200
+
+    started = []
+    monkeypatch.setattr(threading, "Thread", lambda target, args, daemon: type(
+        "T", (), {"start": lambda self: (started.append(1), target(*args))})())
+    real_now = main.now_utc
+    monkeypatch.setattr(main, "now_utc", lambda: real_now() + timedelta(minutes=30))
+    main.finalize_expired_auctions()
+    assert started and sent[-1][1]["title"] == "🎉 낙찰 · LP 경매"
+    assert "15,000원" in sent[-1][1]["body"]
