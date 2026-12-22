@@ -1690,6 +1690,40 @@ def buy_now(item_id: str, payload: BuyerIn, request: Request, background: Backgr
     }
 
 
+class CancelReservationIn(BaseModel):
+    buyer_token: str
+
+
+@app.post("/api/items/{item_id}/cancel-reservation")
+def cancel_reservation(item_id: str, payload: CancelReservationIn, request: Request, background: BackgroundTasks):
+    """손님이 '예약하기'로 잡은 고정가 상품을 스스로 취소한다.
+    예약한 그 기기(buyer_token)에서만, 셀러가 아직 판매완료로 닫지 않았을 때만. 상품은 바로 판매중으로 돌아간다."""
+    with write_tx() as tx:
+        row = tx.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다")
+        item = dict(row)
+        order = tx.execute(
+            "SELECT * FROM orders WHERE item_id = ? AND buyer_token = ? AND status != 'canceled'",
+            (item_id, payload.buyer_token),
+        ).fetchone()
+        if not order or item["sale_type"] == "auction" or order["order_type"] != "buy_now":
+            raise HTTPException(status_code=404, detail="이 기기에서 예약한 상품이 아니에요")
+        if order["status"] == "completed" or item["status"] == "sold_out":
+            raise HTTPException(status_code=409, detail="이미 거래가 끝난 상품이라 취소할 수 없어요. 셀러에게 연락해주세요")
+        tx.execute("UPDATE orders SET status = 'canceled' WHERE id = ?", (order["id"],))
+        tx.execute(
+            "UPDATE items SET status = 'available', version = version + 1 WHERE id = ? AND status = 'reserved'",
+            (item_id,),
+        )
+    background.add_task(
+        notify_seller, item["seller_token"], f"↩️ 예약 취소 · {item['title']}",
+        f"{order['buyer_name']} 님이 예약을 취소했어요. 다시 판매중으로 바뀌었어요",
+        seller_items_url(item["seller_token"]), "order", push_subject(request),
+    )
+    return {"status": "available"}
+
+
 @app.get("/api/items/{item_id}/bids")
 def item_bids(item_id: str, buyer_token: Optional[str] = None):
     """
