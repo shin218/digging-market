@@ -6,6 +6,7 @@ FastAPI + SQLite, 결제 기능 없음 (외부 채널 연결 방식)
 import os
 import re
 import sqlite3
+import threading
 import uuid
 import base64
 import json
@@ -506,10 +507,11 @@ def mask_name(name: str) -> str:
     return name[0] + "*" * (len(name) - 1)
 
 
-def _close_expired(conn, now: datetime) -> int:
+def _close_expired(conn, now: datetime, wins: Optional[list] = None) -> int:
     """
     마감 시각이 지난 경매를 확정한다 (write_tx 안에서만 호출).
     입찰이 있으면 최고 입찰자에게 낙찰(reserved + 주문 생성), 없으면 유찰(unsold).
+    wins를 넘기면 낙찰된 건을 담아준다 (트랜잭션이 끝난 뒤 셀러에게 알림을 보내려고).
     """
     rows = conn.execute(
         "SELECT * FROM items WHERE sale_type = 'auction' AND status = 'available' AND auction_end_at <= ?",
@@ -541,6 +543,9 @@ def _close_expired(conn, now: datetime) -> int:
                     ),
                 )
                 closed += 1
+                if wins is not None:
+                    wins.append({"seller_token": item["seller_token"], "title": item["title"],
+                                 "buyer_name": bid["buyer_name"], "price": bid["amount"]})
         else:
             cur = conn.execute(
                 "UPDATE items SET status = 'unsold', version = version + 1 "
@@ -566,8 +571,13 @@ def finalize_expired_auctions() -> int:
     conn.close()
     if not pending:
         return 0
+    wins: list = []
     with write_tx() as tx:
-        return _close_expired(tx, now)
+        closed = _close_expired(tx, now, wins)
+    if wins:
+        # 요청 처리와 무관하게 보내도록 별도 스레드 (알림이 느려도 화면 응답은 바로)
+        threading.Thread(target=notify_auction_wins, args=(wins, push_subject(None)), daemon=True).start()
+    return closed
 
 
 # ---------------------------------------------------------------------------
@@ -1456,7 +1466,7 @@ def apply_quantity(tx, item: dict, quantity: int):
         "SELECT 1 FROM orders WHERE item_id = ? AND status = 'pending'", (item["id"],)
     ).fetchone()
     if active and quantity != (item.get("quantity") or 1):
-        raise HTTPException(status_code=409, detail="즉시구매로 예약된 거래가 있어요. 거래를 먼저 마무리해주세요")
+        raise HTTPException(status_code=409, detail="예약된 거래가 있어요. 거래를 먼저 마무리해주세요")
     status = item["status"]
     if quantity == 0:
         status = "sold_out"
@@ -1621,7 +1631,7 @@ def place_bid(item_id: str, payload: BidIn):
 
 
 @app.post("/api/items/{item_id}/buy-now")
-def buy_now(item_id: str, payload: BuyerIn):
+def buy_now(item_id: str, payload: BuyerIn, request: Request, background: BackgroundTasks):
     buyer = validate_buyer(payload)
     finalize_expired_auctions()
     now = now_utc()
@@ -1666,6 +1676,10 @@ def buy_now(item_id: str, payload: BuyerIn):
             (order_id, item_id, buyer["buyer_token"], buyer["buyer_name"], buyer["buyer_contact"], price, fmt_time(now)),
         )
 
+    background.add_task(
+        notify_new_order, item["seller_token"], item["title"], buyer["buyer_name"], price,
+        item["sale_type"] == "auction", push_subject(request),
+    )
     return {
         "order_id": order_id,
         "price": price,
@@ -2068,11 +2082,14 @@ def vapid_keys() -> dict:
     return _vapid_cache
 
 
-def push_subject(request: Request) -> str:
+def push_subject(request: Optional[Request]) -> str:
     """푸시 서버(애플 등)에 알리는 발신자. 실제 사이트 주소를 쓴다 (localhost는 애플이 거절)"""
     subject = os.environ.get("VAPID_SUBJECT")
     if subject:
         return subject
+    if request is None:  # 요청 밖(경매 마감 등): Render가 넣어주는 사이트 주소
+        site = os.environ.get("RENDER_EXTERNAL_URL", "")
+        return site if site.startswith("https://") else "mailto:noreply@example.com"
     host = request.url.hostname or ""
     if host in ("localhost", "127.0.0.1", "testserver") or not host:
         return "mailto:noreply@example.com"
@@ -2168,6 +2185,45 @@ def notify_new_inquiry(seller_token: str, item_title: str, message: str, is_priv
         "tag": "inquiry",
         "icon": market_icon(),
     }, subject)
+
+
+def won_text(n: int) -> str:
+    return f"{n:,}원"
+
+
+def seller_items_url(seller_token: str) -> str:
+    return f"/my?token={seller_token}&tab=items"
+
+
+def notify_seller(seller_token: str, title: str, body: str, url: str, tag: str, subject: str):
+    conn = get_db()
+    count = open_inquiry_count(conn, seller_token)
+    conn.close()
+    push_to_seller(seller_token, {
+        "title": title, "body": body, "url": url, "badge": count, "tag": tag, "icon": market_icon(),
+    }, subject)
+
+
+def notify_new_order(seller_token: str, item_title: str, buyer_name: str, price: int, is_auction: bool, subject: str):
+    """예약하기(고정가) / 즉시구매(경매). 연락처는 잠금화면에 보이지 않게 셀러 화면에서만"""
+    head = "⚡ 즉시구매" if is_auction else "📌 새 예약"
+    notify_seller(
+        seller_token, f"{head} · {item_title}",
+        f"{buyer_name} 님 · {won_text(price)} — 눌러서 연락처 확인하고 연락해주세요",
+        seller_items_url(seller_token), "order", subject,
+    )
+
+
+def notify_auction_wins(wins: list, subject: str):
+    for w in wins:
+        try:
+            notify_seller(
+                w["seller_token"], f"🎉 낙찰 · {w['title']}",
+                f"{w['buyer_name']} 님 · {won_text(w['price'])} — 눌러서 연락처 확인하고 연락해주세요",
+                seller_items_url(w["seller_token"]), "order", subject,
+            )
+        except Exception as e:
+            print(f"[푸시 실패] 낙찰 알림 {type(e).__name__}: {e}", flush=True)
 
 
 class PushKeysIn(BaseModel):

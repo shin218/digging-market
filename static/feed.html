@@ -128,6 +128,11 @@ function saveBuyer(name, contact) {
 
 let editingBuyer = false;
 
+/** 지금 열린 상세가 고정가(예약하기) 상품인지 — 안내 문구를 '예약'으로 맞춘다 */
+function isFixedDetail() {
+  return !!(detailItem && detailItem.sale_type !== 'auction');
+}
+
 function buyerBoxHtml() {
   const p = getBuyer();
   if (p.name && p.contact && !editingBuyer) {
@@ -141,12 +146,12 @@ function buyerBoxHtml() {
   }
   return `
     <div class="buyer-box">
-      <label>입찰·구매자 정보</label>
+      <label>${isFixedDetail() ? '예약자 정보' : '입찰·구매자 정보'}</label>
       <div class="buyer-fields">
         <input type="text" id="buyer-name" maxlength="20" value="${escapeAttr(p.name || '')}" placeholder="닉네임" aria-label="닉네임" />
         <input type="text" id="buyer-contact" maxlength="50" value="${escapeAttr(p.contact || '')}" placeholder="인스타 ID 또는 전화번호" aria-label="연락처" />
       </div>
-      <p class="field-hint" style="margin:8px 0 0;">연락처는 낙찰·구매 시 셀러에게만 전달되고, 다른 사람에겐 닉네임 첫 글자만 보여요.</p>
+      <p class="field-hint" style="margin:8px 0 0;">연락처는 ${isFixedDetail() ? '예약' : '낙찰·구매'} 시 셀러에게만 전달되고, 다른 사람에겐 닉네임 첫 글자만 보여요.</p>
     </div>`;
 }
 
@@ -379,6 +384,7 @@ const MY_STATE_LABEL = {
   outbid: ['bad', '추월당했어요 · 다시 입찰 가능'],
   won: ['good', '🎉 낙찰 · 셀러에게 연락하세요'],
   bought: ['good', '✅ 구매 확정 · 셀러에게 연락하세요'],
+  reserved_mine: ['good', '📌 예약 완료 · 셀러에게 연락하세요'],  // 고정가 '예약하기'로 잡은 상품
   lost: ['done', '마감 · 낙찰 실패'],
 };
 
@@ -414,7 +420,8 @@ function renderItem(item) {
 
   let pill = '';
   if (item.my_state && MY_STATE_LABEL[item.my_state]) {
-    const [cls, text] = MY_STATE_LABEL[item.my_state];
+    const stateKey = item.my_state === 'bought' && item.sale_type !== 'auction' ? 'reserved_mine' : item.my_state;
+    const [cls, text] = MY_STATE_LABEL[stateKey];
     const extra = item.my_state === 'outbid' || item.my_state === 'leading'
       ? ` (내 최고 ${won(item.my_max_bid)})` : '';
     pill = `<span class="state-pill ${cls}">${text}${extra}</span>`;
@@ -821,7 +828,7 @@ function renderFixedDetail(item) {
     </div>`;
 
   if (item.my_state === 'bought') {
-    html += `<div class="result-box">✅ 구매가 확정된 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`;
+    html += `<div class="result-box">📌 내가 예약한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`;
     contact.innerHTML = contactButtonHtml(item);
   } else if (hasMany(item)) {
     // 수량이 여러 개면 즉시구매 대신 문의·연락으로 거래 (한 명이 눌러 전체가 예약되는 걸 막음)
@@ -829,7 +836,7 @@ function renderFixedDetail(item) {
     contact.innerHTML = contactButtonHtml(item);
   } else if (item.buy_now_available) {
     html += `<div id="buyer-slot" class="ph-no-capture">${buyerBoxHtml()}</div>
-      <button class="btn-primary btn-block" id="buy-now-btn" onclick="submitBuyNow()">⚡ ${won(item.display_price)}에 즉시구매</button>`;
+      <button class="btn-primary btn-block" id="buy-now-btn" onclick="submitBuyNow()">📌 ${won(item.display_price)}에 예약하기</button>`;
     contact.innerHTML = contactButtonHtml(item).replace('btn-primary', 'btn-outline');
   } else {
     html += `<div id="closed-slot">${closedNoticeHtml(item)}</div>`;
@@ -847,7 +854,9 @@ async function checkMyPurchase(item) {
     applyClosedLook(item, data.i_won);
     if (!data.i_won) return;
     const slot = document.getElementById('closed-slot');
-    if (slot) slot.innerHTML = `<div class="result-box">✅ 내가 구매한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`;
+    if (slot) slot.innerHTML = item.sale_type === 'auction'
+      ? `<div class="result-box">✅ 내가 구매한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`
+      : `<div class="result-box">📌 내가 예약한 상품이에요. 셀러에게 연락해서 거래를 마무리해주세요.</div>`;
     document.getElementById('detail-contact').innerHTML = contactButtonHtml(item);
   } catch (err) {
     // 확인 실패 시엔 '내 것 아님'으로 보고 일반 안내 + 도장
@@ -1015,7 +1024,11 @@ async function submitBuyNow() {
   if (!buyer) return;
   const item = detailItem;
   const price = item.sale_type === 'auction' ? item.buy_now_price : item.display_price;
-  if (!confirm(`${won(price)}에 즉시구매할까요?\n확정되면 셀러에게 내 연락처가 전달되고, 거래는 셀러와 직접 진행해요.`)) return;
+  const isFixed = item.sale_type !== 'auction';
+  const ask = isFixed
+    ? `${won(price)}에 예약할까요?\n예약하면 다른 분은 살 수 없고, 셀러에게 내 연락처가 전달돼요.\n결제·거래는 셀러와 직접 진행해요.`
+    : `${won(price)}에 즉시구매할까요?\n확정되면 셀러에게 내 연락처가 전달되고, 거래는 셀러와 직접 진행해요.`;
+  if (!confirm(ask)) return;
 
   const btn = document.getElementById('buy-now-btn');
   if (btn) btn.disabled = true;
@@ -1026,7 +1039,7 @@ async function submitBuyNow() {
       body: JSON.stringify(buyer)
     });
     if (!res.ok) {
-      showToast(await readError(res, '구매하지 못했어요'));
+      showToast(await readError(res, isFixed ? '예약하지 못했어요' : '구매하지 못했어요'));
       if (btn) btn.disabled = false;
       if (item.sale_type === 'auction') refreshAuction();
       return;
@@ -1035,10 +1048,10 @@ async function submitBuyNow() {
     stopPolling();
     document.getElementById('detail-body').innerHTML = `
       <div class="price-panel">
-        <div class="row"><span style="font-size:12px; color:var(--muted);">구매가</span></div>
+        <div class="row"><span style="font-size:12px; color:var(--muted);">${isFixed ? '예약가' : '구매가'}</span></div>
         <div class="big">${won(price)}</div>
       </div>
-      <div class="result-box ph-no-capture">✅ 구매가 확정됐어요! 셀러에게 연락해서 거래를 마무리해주세요.<br>내 연락처(${escapeHtml(buyer.buyer_contact)})도 셀러에게 전달됐어요.</div>
+      <div class="result-box ph-no-capture">${isFixed ? '📌 예약됐어요!' : '✅ 구매가 확정됐어요!'} 셀러에게 연락해서 거래를 마무리해주세요.<br>내 연락처(${escapeHtml(buyer.buyer_contact)})도 셀러에게 전달됐어요.</div>
     `;
     document.getElementById('detail-contact').innerHTML = contactButtonHtml(item);
     loadItems();

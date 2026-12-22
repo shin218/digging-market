@@ -379,14 +379,15 @@ function saleInfoHtml(item) {
 function orderHtml(item) {
   if (!item.order) return '';
   const o = item.order;
-  const kind = o.order_type === 'auction_win' ? '🎉 낙찰' : '⚡ 즉시구매';
+  const kind = o.order_type === 'auction_win' ? '🎉 낙찰'
+    : item.sale_type === 'auction' ? '⚡ 즉시구매' : '📌 예약';
   const done = o.status === 'completed' ? ' · 거래 완료' : ' · 연락해서 거래를 진행해주세요';
   const fixedHint = item.sale_type === 'fixed' && o.status !== 'completed'
-    ? "<br><span style=\"color:var(--muted);\">구매자와 연락이 안 되면 상태를 '판매중'으로 바꾸면 거래가 취소되고 다시 판매돼요.</span>" : '';
+    ? "<br><span style=\"color:var(--muted);\">예약한 손님과 연락이 안 되면 상태를 '판매중'으로 바꾸면 거래가 취소되고 다시 판매돼요.</span>" : '';
   return `
     <div class="order-box">
       <strong>${kind} ${won(o.price)}</strong>${done}<br>
-      구매자: <strong>${escapeHtml(o.buyer_name)}</strong> · 연락처: <strong>${escapeHtml(o.buyer_contact)}</strong>
+      ${o.order_type === 'auction_win' || item.sale_type === 'auction' ? '구매자' : '예약자'}: <strong>${escapeHtml(o.buyer_name)}</strong> · 연락처: <strong>${escapeHtml(o.buyer_contact)}</strong>
       ${fixedHint}
     </div>`;
 }
