@@ -100,10 +100,13 @@
       <label>설명</label>
       <textarea id="description" placeholder="상태, 특징 등을 적어주세요"></textarea>
 
-      <label>판매 방식</label>
-      <div class="segmented" id="sale-type-toggle">
-        <button type="button" data-type="fixed" class="active">고정가 · 예약</button>
-        <button type="button" data-type="auction">🔨 경매</button>
+      <!-- 판매 방식: 이번 마켓은 고정가만 (경매는 쓰지 않음 · 코드는 남겨둠, hidden만 빼면 다시 켜짐) -->
+      <div hidden>
+        <label>판매 방식</label>
+        <div class="segmented" id="sale-type-toggle">
+          <button type="button" data-type="fixed" class="active">고정가 · 예약</button>
+          <button type="button" data-type="auction">🔨 경매</button>
+        </div>
       </div>
 
       <label id="price-label">가격 (원)</label>
