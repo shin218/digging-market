@@ -32,9 +32,18 @@
 
     <div class="filter-row" id="filter-row">
       <span class="tag selectable active" data-value="전체">전체</span>
+      <span class="tag selectable" data-value="__best">🔥 인기</span>
       <span id="category-filter-slot"></span>
       <span class="tag selectable" id="liked-only-toggle">♡ 찜한 것</span>
       <span class="tag selectable" id="my-activity-toggle" style="white-space:nowrap;">📌 내 입찰·구매·문의<span class="reply-dot" id="reply-dot" hidden></span></span>
+    </div>
+
+    <div class="list-options">
+      <label class="avail-toggle">
+        <input type="checkbox" id="available-only" />
+        <span class="avail-switch" aria-hidden="true"></span>
+        구매 가능한 것만
+      </label>
     </div>
 
     <p class="storage-note" id="storage-note" hidden>
@@ -76,6 +85,11 @@ const likedOnlyToggle = document.getElementById('liked-only-toggle');
 const myActivityToggle = document.getElementById('my-activity-toggle');
 const categoryFilterSlot = document.getElementById('category-filter-slot');
 let currentCategory = '전체';
+const BEST = '__best';  // 🔥 인기: 카테고리처럼 고르지만 실제로는 '찜·조회 많은 순 TOP 20'
+const BEST_LIMIT = 20;
+const BEST_LIKE_WEIGHT = 3; // 메인 진열대와 같은 기준: 찜 1개 = 조회 3회
+let availableOnly = false;
+try { availableOnly = sessionStorage.getItem('dm_available_only') === '1'; } catch (e) {}
 let likedOnly = false;
 let myActivity = false;
 const likedItems = new Set(JSON.parse(localStorage.getItem('liked_items') || '[]'));
@@ -338,7 +352,8 @@ async function loadItems() {
     // 예약중·판매완료 상품도 목록에 남긴다 (구매/입찰 버튼만 막음). 유찰된 경매는 제외
     const params = new URLSearchParams({ status: 'available,reserved,sold_out' });
     // 찜이 켜져 있으면 다른 카테고리의 찜 상품도 보여야 하므로 카테고리로 미리 거르지 않는다
-    if (currentCategory !== '전체' && !likedOnly) params.set('category', currentCategory);
+    if (currentCategory !== '전체' && currentCategory !== BEST && !likedOnly) params.set('category', currentCategory);
+    params.set('sort', 'recent');  // 상태와 상관없이 등록순: 예약중·판매완료가 중간중간 섞인다
     url = `/api/items?${params}`;
   }
 
@@ -346,13 +361,13 @@ async function loadItems() {
     const res = await fetch(url);
     let items = await res.json();
 
-    if (myActivity && currentCategory !== '전체') {
+    if (myActivity && currentCategory !== '전체' && currentCategory !== BEST) {
       items = items.filter(item => item.category === currentCategory);
     }
     if (likedOnly) {
       // OR 조건: 찜한 상품이거나, 선택한 카테고리 상품
       items = items.filter(item =>
-        likedItems.has(item.id) || (currentCategory !== '전체' && item.category === currentCategory));
+        likedItems.has(item.id) || (currentCategory !== '전체' && currentCategory !== BEST && item.category === currentCategory));
     }
     currentItems = items;
     if (pendingOpenItem) {
@@ -381,18 +396,37 @@ function matchesSearch(item, q) {
 }
 
 /** 현재 목록(currentItems)에 검색어를 적용해 그린다. 상세 열기용 목록(currentItems)은 그대로 둔다 */
+function popularity(item) {
+  return (item.likes || 0) * BEST_LIKE_WEIGHT + (item.views || 0);
+}
+
 function renderList() {
   const listEl = document.getElementById('item-list');
   const q = searchQuery.trim();
-  const items = currentItems.filter(item => matchesSearch(item, q));
+  const isBest = currentCategory === BEST;
+  let items = currentItems.filter(item => matchesSearch(item, q));
+  if (availableOnly) items = items.filter(item => item.status === 'available');
+  if (isBest) {
+    // 예약중·판매완료도 인기 목록엔 남긴다 ('잘 나가는 물건'이라는 신호). 찜·조회가 하나도 없는 건 제외
+    items = items.filter(item => popularity(item) > 0)
+      .sort((a, b) => popularity(b) - popularity(a))
+      .slice(0, BEST_LIMIT);
+  }
 
   if (items.length === 0) {
-    if (q) {
-      const wider = currentCategory !== '전체' || likedOnly || myActivity;
+    if (isBest && !q) {
+      listEl.innerHTML = `<div class="empty-state">${availableOnly ? '지금 구매 가능한 인기 상품이 없어요.' : '아직 인기 상품을 모으는 중이에요.<br>찜·조회가 쌓이면 여기에 모여요 🔥'}</div>`;
+    } else if (availableOnly && !q) {
+      listEl.innerHTML = '<div class="empty-state">지금 구매 가능한 상품이 없어요.</div>';
+    } else if (q) {
+      const wider = currentCategory !== '전체' || likedOnly || myActivity || availableOnly;
       listEl.innerHTML = `<div class="empty-state">'${escapeHtml(q)}'에 맞는 상품이 없어요.${
         wider ? '<br><button type="button" class="btn-outline search-wider" id="search-wider">전체에서 찾기</button>' : ''}</div>`;
       const btn = document.getElementById('search-wider');
-      if (btn) btn.addEventListener('click', () => document.querySelector('#filter-row .tag[data-value="전체"]').click());
+      if (btn) btn.addEventListener('click', () => {
+        setAvailableOnly(false);
+        document.querySelector('#filter-row .tag[data-value="전체"]').click();
+      });
     } else if (myActivity) {
       listEl.innerHTML = '<div class="empty-state">아직 입찰·구매하거나 문의한 상품이 없어요.<br>🔨 경매 상품에 입찰해보세요</div>';
     } else {
@@ -401,8 +435,10 @@ function renderList() {
     return;
   }
 
-  listEl.innerHTML = (q ? `<p class="search-count">'${escapeHtml(q)}' 검색 결과 ${items.length}개</p>` : '') +
-    items.map(renderItem).join('');
+  const head = q
+    ? `<p class="search-count">'${escapeHtml(q)}' 검색 결과 ${items.length}개</p>`
+    : isBest ? '<p class="search-count">🔥 찜·조회가 많은 순서예요</p>' : '';
+  listEl.innerHTML = head + items.map((item, i) => renderItem(item, isBest ? i + 1 : 0)).join('');
 
   document.querySelectorAll('.item-card').forEach(card => {
     card.addEventListener('click', (e) => {
@@ -413,6 +449,23 @@ function renderList() {
 
   bindLikeButtons();
 }
+
+function setAvailableOnly(on) {
+  availableOnly = on;
+  const box = document.getElementById('available-only');
+  if (box) box.checked = on;
+  try { sessionStorage.setItem('dm_available_only', on ? '1' : '0'); } catch (e) {}
+}
+
+(function setupAvailableOnly() {
+  const box = document.getElementById('available-only');
+  box.checked = availableOnly;
+  box.addEventListener('change', () => {
+    setAvailableOnly(box.checked);
+    renderList();
+    if (typeof dmTrack === 'function') dmTrack('filter_available_only', { on: box.checked });
+  });
+})();
 
 (function setupSearch() {
   const input = document.getElementById('search-input');
@@ -450,7 +503,7 @@ const MY_STATE_LABEL = {
   lost: ['done', '마감 · 낙찰 실패'],
 };
 
-function renderItem(item) {
+function renderItem(item, rank = 0) {
   const liked = likedItems.has(item.id);
   const isAuction = item.sale_type === 'auction';
   const soldBadge = item.status === 'sold_out' ? '<span class="sold-badge">판매완료</span>' : '';
@@ -496,6 +549,7 @@ function renderItem(item) {
 
   return `
     <div class="item-card${isClosed ? ' is-closed' : ''}" data-id="${escapeAttr(item.id)}">
+      ${rank ? `<span class="rank-badge${rank <= 3 ? ' top' : ''}">${rank}</span>` : ''}
       <img class="item-thumb" src="${escapeAttr(imgSrc(item.image_path, 'thumb'))}" loading="lazy" decoding="async" alt="${escapeAttr(item.title)}" />
       <div class="item-info">
         <p class="title">${auctionBadge}<span class="title-text">${escapeHtml(item.title)}</span>${soldBadge}${reservedBadge}</p>

@@ -2318,3 +2318,61 @@ body.ai-busy { overflow: hidden; }
 .search-box .search-clear[hidden] { display: none; }
 .search-count { grid-column: 1 / -1; margin: 0 0 2px; font-size: 12px; color: var(--muted); }
 .search-wider { display: block; width: auto; margin: 12px auto 0; padding: 8px 16px; }
+
+/* ---- 둘러보기: 구매 가능한 것만 스위치 ---- */
+.list-options { display: flex; justify-content: flex-end; margin: -4px 0 10px; }
+.avail-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.avail-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.avail-switch {
+  position: relative;
+  width: 30px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 0.15s ease;
+}
+.avail-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease;
+}
+.avail-toggle input:checked + .avail-switch { background: var(--brand); }
+.avail-toggle input:checked + .avail-switch::after { transform: translateX(12px); }
+.avail-toggle input:checked ~ * { color: var(--ink); }
+.avail-toggle input:focus-visible + .avail-switch { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* ---- 🔥 인기: 카드 왼쪽 위 순위 ---- */
+.item-card { position: relative; }
+.rank-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 26px;
+  text-align: center;
+}
+.rank-badge.top { background: var(--brand); }
