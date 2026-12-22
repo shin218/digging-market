@@ -869,3 +869,31 @@ select,
 /* 진열대 셀러 이름표는 26일에서는 숨긴다: 사진을 크게 보여주는 쪽으로 (셀러 묶음은 간격·점선으로 구분) */
 .showcase-seller { display: none; }
 .showcase-card.group-start:not(:first-child)::before { top: 8px; bottom: 8px; }
+
+/* ---- 둘러보기 검색창: 칩과 같은 스티커 모양 ---- */
+.search-box { margin-bottom: 14px; }
+.search-box .search-icon { left: 16px; color: var(--ink); }
+.search-box input[type="search"] {
+  padding: 11px 44px 10px 44px;
+  background: #fff;
+  border: var(--line);
+  border-radius: 999px;
+  box-shadow: var(--pop);
+  font-family: var(--round);
+  color: var(--ink);
+  transition: box-shadow 0.12s ease, transform 0.12s ease;
+}
+.search-box input[type="search"]::placeholder { color: var(--muted); }
+/* 누르면 그림자가 빨강으로 (빨간 테두리 대신) */
+.search-box input[type="search"]:focus {
+  border-color: var(--ink) !important;  /* 공통 입력칸의 빨간 포커스 테두리 대신 */
+  box-shadow: 3px 3px 0 var(--brand);
+}
+.search-box .search-clear {
+  right: 9px;
+  width: 26px;
+  height: 26px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 15px;
+}
