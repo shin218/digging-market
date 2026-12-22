@@ -24,6 +24,12 @@
   </div>
 
   <div class="content">
+    <div class="search-box" role="search">
+      <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 L20.5 20.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input type="search" id="search-input" placeholder="상품명, 샵 이름으로 찾기" autocomplete="off" enterkeyhint="search" aria-label="상품 검색" />
+      <button type="button" class="search-clear" id="search-clear" aria-label="검색어 지우기" hidden>×</button>
+    </div>
+
     <div class="filter-row" id="filter-row">
       <span class="tag selectable active" data-value="전체">전체</span>
       <span id="category-filter-slot"></span>
@@ -354,30 +360,86 @@ async function loadItems() {
       pendingOpenItem = null;
       setTimeout(() => openDetailById(target), 0);
     }
-
-    if (items.length === 0) {
-      if (myActivity) {
-        listEl.innerHTML = '<div class="empty-state">아직 입찰·구매하거나 문의한 상품이 없어요.<br>🔨 경매 상품에 입찰해보세요</div>';
-      } else {
-        listEl.innerHTML = emptyMessage();
-      }
-      return;
-    }
-
-    listEl.innerHTML = items.map(renderItem).join('');
-
-    document.querySelectorAll('.item-card').forEach(card => {
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('.like-btn')) return;
-        openDetail(card.dataset.id);
-      });
-    });
-
-    bindLikeButtons();
+    renderList();
   } catch (err) {
     listEl.innerHTML = '<div class="empty-state">불러오지 못했어요. 새로고침 해주세요.</div>';
   }
 }
+
+// ---- 검색: 이미 받아온 목록을 브라우저에서 바로 거른다 (서버 요청 없음) ----
+let searchQuery = '';
+
+/** 띄어쓰기·대소문자 무시 ("lastchristmas" → "Last Christmas") */
+function normalizeSearch(text) {
+  return String(text || '').toLowerCase().replace(/\s+/g, '');
+}
+
+function matchesSearch(item, q) {
+  if (!q) return true;
+  const hay = normalizeSearch([item.title, item.description, item.seller_name, item.category].join(' '));
+  return q.split(/\s+/).filter(Boolean).every(word => hay.includes(normalizeSearch(word)));
+}
+
+/** 현재 목록(currentItems)에 검색어를 적용해 그린다. 상세 열기용 목록(currentItems)은 그대로 둔다 */
+function renderList() {
+  const listEl = document.getElementById('item-list');
+  const q = searchQuery.trim();
+  const items = currentItems.filter(item => matchesSearch(item, q));
+
+  if (items.length === 0) {
+    if (q) {
+      const wider = currentCategory !== '전체' || likedOnly || myActivity;
+      listEl.innerHTML = `<div class="empty-state">'${escapeHtml(q)}'에 맞는 상품이 없어요.${
+        wider ? '<br><button type="button" class="btn-outline search-wider" id="search-wider">전체에서 찾기</button>' : ''}</div>`;
+      const btn = document.getElementById('search-wider');
+      if (btn) btn.addEventListener('click', () => document.querySelector('#filter-row .tag[data-value="전체"]').click());
+    } else if (myActivity) {
+      listEl.innerHTML = '<div class="empty-state">아직 입찰·구매하거나 문의한 상품이 없어요.<br>🔨 경매 상품에 입찰해보세요</div>';
+    } else {
+      listEl.innerHTML = emptyMessage();
+    }
+    return;
+  }
+
+  listEl.innerHTML = (q ? `<p class="search-count">'${escapeHtml(q)}' 검색 결과 ${items.length}개</p>` : '') +
+    items.map(renderItem).join('');
+
+  document.querySelectorAll('.item-card').forEach(card => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.like-btn')) return;
+      openDetail(card.dataset.id);
+    });
+  });
+
+  bindLikeButtons();
+}
+
+(function setupSearch() {
+  const input = document.getElementById('search-input');
+  const clear = document.getElementById('search-clear');
+  let trackTimer = null;
+  input.addEventListener('input', () => {
+    searchQuery = input.value;
+    clear.hidden = !input.value;
+    renderList();
+    // 무엇을 찾는지(검색어)는 다음 마켓 준비에 도움이 되므로, 입력이 멈춘 뒤 한 번만 기록
+    clearTimeout(trackTimer);
+    const q = input.value.trim();
+    if (q) trackTimer = setTimeout(() => {
+      const results = currentItems.filter(item => matchesSearch(item, q)).length;
+      if (typeof dmTrack === 'function') dmTrack('search', { query: q.slice(0, 40), results, category: currentCategory });
+    }, 1200);
+  });
+  // 키보드의 '검색'을 누르면 키보드를 내려 결과가 보이게
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  clear.addEventListener('click', () => {
+    input.value = '';
+    searchQuery = '';
+    clear.hidden = true;
+    renderList();
+    input.focus();
+  });
+})();
 
 const MY_STATE_LABEL = {
   leading: ['good', '최고 입찰 중'],
