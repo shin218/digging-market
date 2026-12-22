@@ -897,3 +897,15 @@ select,
   color: #fff;
   font-size: 15px;
 }
+
+/* ---- 🔥 인기 순위 배지: 스티커 ---- */
+.rank-badge {
+  background: #fff;
+  color: var(--ink);
+  border: var(--line);
+  box-shadow: var(--pop-sm);
+  font-family: var(--round);
+  font-weight: 400;
+  line-height: 23px;
+}
+.rank-badge.top { background: var(--brand); color: #fff; }

@@ -889,3 +889,14 @@ select,
   color: var(--muted);
   font-size: 20px;
 }
+
+/* ---- 🔥 인기 순위 배지: 잡지 톤 (명조 숫자, 각진 라벨) ---- */
+.rank-badge {
+  border-radius: 0;
+  background: rgba(58, 50, 46, 0.78);
+  color: var(--cream);
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 15px;
+}
+.rank-badge.top { background: var(--brand); }

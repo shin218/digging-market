@@ -1300,7 +1300,7 @@ async def create_item(
 # 소비자: 상품 목록 (카테고리 필터)
 # ---------------------------------------------------------------------------
 @app.get("/api/items")
-def list_items(category: Optional[str] = None, status: Optional[str] = "available"):
+def list_items(category: Optional[str] = None, status: Optional[str] = "available", sort: Optional[str] = None):
     """
     status는 쉼표로 여러 개 지정 가능 (예: available,reserved,sold_out).
     판매중 → 예약중 → 판매완료 순으로, 같은 상태 안에서는 최신순.
@@ -1316,15 +1316,19 @@ def list_items(category: Optional[str] = None, status: Optional[str] = "availabl
     if statuses:
         query += f" AND status IN ({','.join('?' * len(statuses))})"
         params.extend(statuses)
-    query += """
-        ORDER BY CASE status
-                   WHEN 'available' THEN 0
-                   WHEN 'reserved' THEN 1
-                   WHEN 'sold_out' THEN 2
-                   ELSE 3
-                 END,
-                 created_at DESC
-    """
+    if sort == "recent":
+        # 둘러보기: 상태와 상관없이 등록순 → 예약중·판매완료가 중간중간 섞여 '팔리고 있다'는 느낌을 준다
+        query += " ORDER BY created_at DESC, id"
+    else:
+        query += """
+            ORDER BY CASE status
+                       WHEN 'available' THEN 0
+                       WHEN 'reserved' THEN 1
+                       WHEN 'sold_out' THEN 2
+                       ELSE 3
+                     END,
+                     created_at DESC
+        """
     rows = conn.execute(query, params).fetchall()
     conn.close()
     now = now_utc()
