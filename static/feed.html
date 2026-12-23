@@ -35,7 +35,7 @@
       <span class="tag selectable" data-value="__best">🔥 인기</span>
       <span id="category-filter-slot"></span>
       <span class="tag selectable" id="liked-only-toggle">♡ 찜한 것</span>
-      <span class="tag selectable" id="my-activity-toggle" style="white-space:nowrap;">📌 내 입찰·구매·문의<span class="reply-dot" id="reply-dot" hidden></span></span>
+      <span class="tag selectable" id="my-activity-toggle" style="white-space:nowrap;">💬 내 문의내역<span class="reply-dot" id="reply-dot" hidden></span></span>
     </div>
 
     <div class="seller-filter" id="seller-filter" hidden></div>
@@ -105,6 +105,8 @@ if (params.get('liked') === '1') {
 }
 // 부스에 붙은 '손님용 QR'로 들어오면 그 셀러 상품만 보여준다 (?seller=공개 키, 토큰 아님)
 let sellerFilter = /^[0-9a-f]{10}$/.test(params.get('seller') || '') ? params.get('seller') : null;
+// 그 셀러의 전체 상품 (카테고리 칩·상단 'N개'는 지금 보는 목록이 아니라 이걸 기준으로: 내 활동·찜을 눌러도 안 바뀜)
+let sellerCatalog = null;
 // 메인 진열대에서 상품을 누르고 들어오면 그 상품 상세를 바로 연다
 let pendingOpenItem = params.get('item');
 // 셀러가 '내 상품'에서 자기 판매글을 미리보기로 연 경우: 조회수를 세지 않고 버튼도 눌리지 않게 한다
@@ -366,7 +368,18 @@ async function loadItems() {
   try {
     const res = await fetch(url);
     let items = await res.json();
+    if (sellerFilter && !myActivity) {
+      sellerCatalog = items.filter(item => item.seller_key === sellerFilter);
+    } else if (sellerFilter && !sellerCatalog) {
+      // 내 활동부터 눌렀다면 셀러 상품 목록을 따로 한 번 받아 둔다
+      sellerCatalog = await fetch('/api/items?status=available,reserved,sold_out&sort=recent')
+        .then(r => r.ok ? r.json() : [])
+        .then(all => all.filter(item => item.seller_key === sellerFilter))
+        .catch(() => []);
+    }
 
+    // '내 문의내역': 문의를 남긴 상품만 (예약·입찰만 한 상품은 빼고)
+    if (myActivity) items = items.filter(item => item.my_inquiry);
     if (myActivity && currentCategory !== '전체' && currentCategory !== BEST) {
       items = items.filter(item => item.category === currentCategory);
     }
@@ -427,7 +440,11 @@ function renderList() {
   }
 
   if (items.length === 0) {
-    if (sellerFilter && !q && !availableOnly && currentCategory === '전체') {
+    if (sellerFilter && myActivity && !q) {
+      listEl.innerHTML = '<div class="empty-state">이 셀러 상품 중에 문의한 게 아직 없어요.</div>';
+    } else if (sellerFilter && likedOnly && !q) {
+      listEl.innerHTML = '<div class="empty-state">이 셀러 상품 중에 찜한 게 아직 없어요.</div>';
+    } else if (sellerFilter && !q && !availableOnly && currentCategory === '전체') {
       listEl.innerHTML = '<div class="empty-state">이 셀러의 상품이 아직 없어요.</div>';
     } else if (isBest && !q) {
       listEl.innerHTML = `<div class="empty-state">${availableOnly ? '지금 구매 가능한 인기 상품이 없어요.' : '아직 인기 상품을 모으는 중이에요.<br>찜·조회가 쌓이면 여기에 모여요 🔥'}</div>`;
@@ -443,7 +460,7 @@ function renderList() {
         document.querySelector('#filter-row .tag[data-value="전체"]').click();
       });
     } else if (myActivity) {
-      listEl.innerHTML = '<div class="empty-state">아직 입찰·구매하거나 문의한 상품이 없어요.<br>🔨 경매 상품에 입찰해보세요</div>';
+      listEl.innerHTML = '<div class="empty-state">아직 문의한 상품이 없어요.<br>궁금한 상품에서 문의를 남겨보세요 💬</div>';
     } else {
       listEl.innerHTML = emptyMessage();
     }
@@ -467,8 +484,8 @@ function renderList() {
 
 /** 셀러 화면에선 그 셀러가 가진 카테고리 칩만 보인다 (LP만 파는 셀러면 '의류' 칩은 숨김) */
 function syncSellerChips() {
-  const cats = sellerFilter
-    ? new Set(currentItems.filter(item => item.seller_key === sellerFilter).map(item => item.category))
+  const cats = sellerFilter && sellerCatalog
+    ? new Set(sellerCatalog.map(item => item.category))
     : null;
   document.querySelectorAll('#category-filter-slot .tag[data-value]').forEach(tag => {
     tag.hidden = !!cats && !cats.has(tag.dataset.value);
@@ -481,7 +498,7 @@ function renderSellerFilter() {
   const box = document.getElementById('seller-filter');
   syncSellerChips();
   if (!sellerFilter) { box.hidden = true; return; }
-  const mine = currentItems.filter(item => item.seller_key === sellerFilter);
+  const mine = sellerCatalog || currentItems.filter(item => item.seller_key === sellerFilter);
   const sample = mine[0];
   const label = sample
     ? `<b>${escapeHtml(sample.seller_name || '')}</b>${sample.booth_number ? ' · ' + boothLabel(sample.booth_number) : ''}`
@@ -491,6 +508,7 @@ function renderSellerFilter() {
   box.hidden = false;
   document.getElementById('seller-filter-clear').addEventListener('click', () => {
     sellerFilter = null;
+    sellerCatalog = null;
     const url = new URL(location.href);
     url.searchParams.delete('seller');
     history.replaceState(null, '', url);
@@ -734,7 +752,7 @@ function contactButtonHtml(item, label) {
 // ---------------------------------------------------------------------------
 // 문의 남기기: 질문 + 내 연락처를 셀러에게 남기면, 셀러가 그 연락처로 답한다
 // ---------------------------------------------------------------------------
-// 이 브라우저(buyer_token)에서 남긴 문의와 셀러 답변. 새 답변은 '내 입찰·구매·문의' 칩에 빨간 점으로 알린다
+// 이 브라우저(buyer_token)에서 남긴 문의와 셀러 답변. 새 답변은 '내 문의내역' 칩에 빨간 점으로 알린다
 let myInquiries = [];
 
 function seenReplies() {
