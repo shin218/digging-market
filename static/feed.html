@@ -352,44 +352,55 @@ myActivityToggle.addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 let currentItems = [];
 
-async function loadItems() {
+// 둘러보기 전체 상품: 처음 한 번만 서버에서 받고, 칩(카테고리·인기·찜)은 브라우저에서 바로 거른다 → 누르는 즉시 바뀜
+let allItems = null;
+let allItemsFetchedAt = 0;
+const ALL_ITEMS_STALE_MS = 60 * 1000;  // 다른 앱에 갔다 돌아왔을 때 이보다 오래됐으면 조용히 새로 받는다
+
+async function fetchAllItems() {
+  // 예약중·판매완료 상품도 목록에 남긴다 (구매 버튼만 막음). 유찰된 경매는 제외
+  // 상태와 상관없이 등록순: 예약중·판매완료가 중간중간 섞인다
+  const res = await fetch('/api/items?status=available,reserved,sold_out&sort=recent');
+  if (!res.ok) throw new Error('load');
+  allItems = await res.json();
+  allItemsFetchedAt = Date.now();
+}
+
+/**
+ * 목록을 다시 그린다.
+ * - refresh=true: 서버에서 최신 목록을 다시 받는다 (예약·취소처럼 상태가 바뀐 뒤)
+ * - 칩만 바꿀 땐 이미 받은 목록을 거르기만 해서 지연이 없다
+ * - '내 문의내역'은 이 브라우저의 문의 기록이 필요해서 항상 서버에 묻는다
+ */
+async function loadItems(refresh = false) {
   const listEl = document.getElementById('item-list');
   // 브라우저에 저장된 목록을 볼 때만 저장 위치를 안내한다
   document.getElementById('storage-note').hidden = !(likedOnly || myActivity);
-  listEl.innerHTML = '<div class="empty-state">불러오는 중...</div>';
-
-  let url;
-  if (myActivity) {
-    url = `/api/buyers/${encodeURIComponent(getBuyer().token)}/activity`;
-  } else {
-    // 예약중·판매완료 상품도 목록에 남긴다 (구매/입찰 버튼만 막음). 유찰된 경매는 제외
-    const params = new URLSearchParams({ status: 'available,reserved,sold_out' });
-    // 찜이 켜져 있으면 다른 카테고리의 찜 상품도 보여야 하므로 카테고리로 미리 거르지 않는다
-    // 셀러 화면(손님용 QR)에선 카테고리를 브라우저에서 거른다: 그 셀러가 가진 카테고리 칩만 남기려면 전체 목록이 필요
-    if (currentCategory !== '전체' && currentCategory !== BEST && !likedOnly && !sellerFilter) params.set('category', currentCategory);
-    params.set('sort', 'recent');  // 상태와 상관없이 등록순: 예약중·판매완료가 중간중간 섞인다
-    url = `/api/items?${params}`;
-  }
 
   try {
-    const res = await fetch(url);
-    let items = await res.json();
-    if (sellerFilter && !myActivity) {
-      sellerCatalog = items.filter(item => item.seller_key === sellerFilter);
-    } else if (sellerFilter && !sellerCatalog) {
-      // 내 활동부터 눌렀다면 셀러 상품 목록을 따로 한 번 받아 둔다
-      sellerCatalog = await fetch('/api/items?status=available,reserved,sold_out&sort=recent')
-        .then(r => r.ok ? r.json() : [])
-        .then(all => all.filter(item => item.seller_key === sellerFilter))
-        .catch(() => []);
+    let items;
+    if (myActivity) {
+      listEl.innerHTML = '<div class="empty-state">불러오는 중...</div>';
+      const res = await fetch(`/api/buyers/${encodeURIComponent(getBuyer().token)}/activity`);
+      items = await res.json();
+      // '내 문의내역': 문의를 남긴 상품만 (예약·입찰만 한 상품은 빼고)
+      items = items.filter(item => item.my_inquiry);
+      if (sellerFilter && !sellerCatalog) {
+        if (!allItems) await fetchAllItems();
+        sellerCatalog = allItems.filter(item => item.seller_key === sellerFilter);
+      }
+    } else {
+      if (!allItems || refresh) {
+        if (!allItems) listEl.innerHTML = '<div class="empty-state">불러오는 중...</div>';
+        await fetchAllItems();
+      }
+      items = allItems;
+      if (sellerFilter) sellerCatalog = allItems.filter(item => item.seller_key === sellerFilter);
+      if (likedOnly) items = items.filter(item => likedItems.has(item.id));
     }
-
-    // '내 문의내역': 문의를 남긴 상품만 (예약·입찰만 한 상품은 빼고)
-    if (myActivity) items = items.filter(item => item.my_inquiry);
-    if (myActivity && currentCategory !== '전체' && currentCategory !== BEST) {
+    if (currentCategory !== '전체' && currentCategory !== BEST && !likedOnly) {
       items = items.filter(item => item.category === currentCategory);
     }
-    if (likedOnly) items = items.filter(item => likedItems.has(item.id));
     currentItems = items;
     if (pendingOpenItem) {
       const target = pendingOpenItem;
@@ -401,6 +412,12 @@ async function loadItems() {
     listEl.innerHTML = '<div class="empty-state">불러오지 못했어요. 새로고침 해주세요.</div>';
   }
 }
+
+// 다른 앱(카톡 등)에 갔다가 돌아오면, 받아둔 목록이 오래됐을 때만 조용히 새로 받는다
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || myActivity || detailItem) return;
+  if (Date.now() - allItemsFetchedAt > ALL_ITEMS_STALE_MS) loadItems(true);
+});
 
 // ---- 검색: 이미 받아온 목록을 브라우저에서 바로 거른다 (서버 요청 없음) ----
 let searchQuery = '';
@@ -427,12 +444,7 @@ function renderList() {
   const isBest = currentCategory === BEST;
   renderSellerFilter();
   let items = currentItems.filter(item => matchesSearch(item, q));
-  if (sellerFilter) {
-    items = items.filter(item => item.seller_key === sellerFilter);
-    if (currentCategory !== '전체' && currentCategory !== BEST && !likedOnly) {
-      items = items.filter(item => item.category === currentCategory);
-    }
-  }
+  if (sellerFilter) items = items.filter(item => item.seller_key === sellerFilter);
   if (availableOnly) items = items.filter(item => item.status === 'available');
   if (isBest) {
     // 예약중·판매완료도 인기 목록엔 남긴다 ('잘 나가는 물건'이라는 신호). 찜·조회가 하나도 없는 건 제외
@@ -515,7 +527,7 @@ function renderSellerFilter() {
     url.searchParams.delete('seller');
     history.replaceState(null, '', url);
     syncSellerChips();
-    loadItems();  // 카테고리를 서버에서 다시 거르도록 새로 불러온다
+    loadItems();
   });
   if (!sellerQrTracked && typeof dmTrack === 'function') {
     sellerQrTracked = true;
@@ -1059,7 +1071,7 @@ async function cancelReservation() {
     detailItem = fresh;
     renderFixedDetail(fresh);
     applyClosedLook(fresh, false);
-    loadItems();
+    loadItems(true);
   } catch (err) {
     showToast(err.message || '취소하지 못했어요');
   }
@@ -1275,7 +1287,7 @@ async function submitBuyNow() {
       ${isFixed ? cancelReservationHtml({ ...item, status: 'reserved' }) : ''}
     `;
     document.getElementById('detail-contact').innerHTML = contactButtonHtml(item);
-    loadItems();
+    loadItems(true);
   } catch (err) {
     showToast('네트워크 오류가 발생했어요');
     if (btn) btn.disabled = false;
@@ -1498,7 +1510,7 @@ function closeDetail() {
   actionsRenderedFor = null;
   document.getElementById('modal').style.display = 'none';
   document.body.style.overflow = '';
-  if (wasAuction) loadItems(); // 현재가/입찰 수 갱신
+  if (wasAuction) loadItems(true); // 현재가/입찰 수 갱신
 }
 
 document.getElementById('modal').addEventListener('click', (e) => {
