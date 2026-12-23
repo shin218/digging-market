@@ -289,13 +289,13 @@ async function loadCategoryFilters() {
   syncSellerChips();
 }
 
-// 필터는 OR 조건: 카테고리를 고르고 '찜한 것'도 켜면 [그 카테고리 상품] + [찜한 상품]을 합쳐서 보여준다.
-// '전체'는 아무 필터도 없는 상태라서, 다른 필터가 하나라도 켜져 있으면 꺼진 것으로 표시하고 누르면 모두 초기화한다.
+// 칩은 한 번에 하나만 켜진다: 전체 / 🔥 인기 / 카테고리 / 찜한 것 / 내 문의내역 (서로 겹쳐서 거르지 않음).
+// 검색어와 '구매 가능한 것만' 스위치, 셀러 화면(손님용 QR)만 어느 칩과도 함께 적용된다.
 function syncFilterChips() {
   document.querySelectorAll('#filter-row .tag[data-value]').forEach(tag => {
     const active = tag.dataset.value === '전체'
-      ? currentCategory === '전체' && !likedOnly
-      : tag.dataset.value === currentCategory;
+      ? currentCategory === '전체' && !likedOnly && !myActivity
+      : tag.dataset.value === currentCategory && !likedOnly && !myActivity;
     tag.classList.toggle('active', active);
   });
 }
@@ -303,9 +303,11 @@ function syncFilterChips() {
 function bindFilterTags() {
   document.querySelectorAll('#filter-row .tag[data-value]').forEach(tag => {
     tag.addEventListener('click', () => {
+      // 칩은 한 번에 하나만: 카테고리·인기를 고르면 찜·내 문의내역은 꺼진다
+      setLikedOnly(false);
+      setMyActivity(false);
       if (tag.dataset.value === '전체') {
         currentCategory = '전체';
-        setLikedOnly(false);
       } else {
         // 이미 선택된 카테고리를 다시 누르면 선택 해제
         currentCategory = currentCategory === tag.dataset.value ? '전체' : tag.dataset.value;
@@ -325,19 +327,23 @@ function setLikedOnly(on) {
 }
 
 likedOnlyToggle.addEventListener('click', () => {
+  // 칩은 한 번에 하나만: 찜을 켜면 카테고리·인기·내 문의내역은 꺼진다 (끄면 '전체')
+  currentCategory = '전체';
+  setMyActivity(false);
   setLikedOnly(!likedOnly);
-  if (likedOnly) setMyActivity(false);
   loadItems();
 });
 
 function setMyActivity(on) {
   myActivity = on;
   myActivityToggle.classList.toggle('active', on);
+  syncFilterChips();
 }
 
 myActivityToggle.addEventListener('click', () => {
+  currentCategory = '전체';
+  setLikedOnly(false);
   setMyActivity(!myActivity);
-  if (myActivity) setLikedOnly(false);
   loadItems();
 });
 
@@ -383,11 +389,7 @@ async function loadItems() {
     if (myActivity && currentCategory !== '전체' && currentCategory !== BEST) {
       items = items.filter(item => item.category === currentCategory);
     }
-    if (likedOnly) {
-      // OR 조건: 찜한 상품이거나, 선택한 카테고리 상품
-      items = items.filter(item =>
-        likedItems.has(item.id) || (currentCategory !== '전체' && currentCategory !== BEST && item.category === currentCategory));
-    }
+    if (likedOnly) items = items.filter(item => likedItems.has(item.id));
     currentItems = items;
     if (pendingOpenItem) {
       const target = pendingOpenItem;
