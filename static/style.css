@@ -2376,3 +2376,54 @@ body.ai-busy { overflow: hidden; }
   text-align: center;
 }
 .rank-badge.top { background: var(--brand); }
+
+/* ---- 손님용 QR로 들어온 셀러 상품 보기 ---- */
+.seller-filter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  border: 0.5px solid var(--border);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.seller-filter[hidden] { display: none; }
+.seller-filter > span { flex: 1; min-width: 0; }
+.seller-filter-clear {
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+/* ---- 관리자: 셀러별 손님용 QR (부스에 붙이는 상품 목록) ---- */
+.qr-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+.qr-box.is-guest { border-color: var(--brand); }
+.qr-box .qr-img { flex: none; width: 150px; height: 150px; }
+.qr-box .qr-img img, .qr-box .qr-img canvas { width: 150px !important; height: 150px !important; }
+.qr-box .qr-text { flex: 1; min-width: 0; }
+.qr-box .qr-title { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
+.qr-box .qr-sub { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
+.qr-box .qr-actions { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; }
+
+/* 셀러 화면(손님용 QR)에서 그 셀러에게 없는 카테고리 칩 숨김 */
+.filter-row .tag[hidden] { display: none; }
