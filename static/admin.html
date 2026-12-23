@@ -33,7 +33,7 @@
 
     <div id="panel-sellers">
       <p style="font-size: 13px; color: var(--muted); margin: 0 0 16px;">
-        셀러를 등록하면 전용 QR코드가 생성돼요. 이 QR을 셀러에게 인쇄해서 나눠주세요.
+        셀러를 등록하면 전용 링크가 생겨요. 링크는 셀러에게 문자·카톡으로 보내주고, 아래 <b>손님용 QR</b>은 인쇄해서 부스에 붙이면 돼요.
         이 페이지 링크는 셀러/방문객에게 공유하지 마세요.
       </p>
 
@@ -63,7 +63,7 @@
         <input type="tel" id="contact-phone" placeholder="예: 010-1234-5678" inputmode="tel" />
         <p class="field-error" id="err-contact_phone"></p>
 
-        <button type="submit" class="btn-primary" id="seller-submit">셀러 등록 + QR 발급</button>
+        <button type="submit" class="btn-primary" id="seller-submit">셀러 등록</button>
       </form>
 
       <p class="section-title" style="margin-top:0;">등록된 셀러 목록</p>
@@ -528,7 +528,6 @@ async function loadSellers() {
   listEl.innerHTML = sellers.map(s => `
     <div class="seller-card">
       <div class="seller-card-row">
-        <div id="qr-${s.token}" style="flex-shrink:0;"></div>
         <div style="flex:1; min-width:0;">
           <p style="margin:0; font-weight:600; font-size:14px;">${escapeHtml(s.seller_name)}${s.booth_number ? ' · ' + boothText(s.booth_number) : ''}<span class="item-count-badge${s.item_count ? '' : ' is-zero'}">상품 ${s.item_count || 0}개</span>${(s.duplicate_fields || []).length ? `<span class="dup-badge" title="다른 셀러와 겹치는 항목이 있어요">중복: ${s.duplicate_fields.map(f => FIELD_LABELS[f]).join(', ')}</span>` : ''}</p>
           ${s.contact_link || s.contact_phone ? `<p class="seller-links">${sellerContactLinks(s)}</p>` : '<p style="margin:4px 0 0;"><span class="dup-badge" style="margin-left:0;">연락 수단 없음 · 정보 수정에서 입력해주세요</span></p>'}
@@ -540,18 +539,61 @@ async function loadSellers() {
           </div>
         </div>
       </div>
+      <div class="qr-box is-guest">
+        <div class="qr-img" id="gqr-${s.token}"></div>
+        <div class="qr-text">
+          <p class="qr-title">🛍️ 손님용 QR</p>
+          <p class="qr-sub">찍으면 이 셀러 상품만 보여요.<br>인쇄해서 부스에 붙여두세요.</p>
+          <div class="qr-actions">
+            <button type="button" class="link-btn" onclick="downloadQr('${s.token}')">이미지 저장</button>
+            <a class="link-btn" href="/feed?seller=${s.public_key}" target="_blank" rel="noopener">열어보기</a>
+          </div>
+        </div>
+      </div>
       ${sellerEditFormHtml(s)}
     </div>
   `).join('');
 
+  sellersByToken = Object.fromEntries(sellers.map(s => [s.token, s]));
   if (typeof QRCode === 'undefined') return; // CDN 차단/오프라인 시 QR만 빠지고 나머지는 동작
   sellers.forEach(s => {
-    new QRCode(document.getElementById(`qr-${s.token}`), {
-      text: `${BASE_URL}/sell?token=${s.token}`,
-      width: 72,
-      height: 72,
-    });
+    new QRCode(document.getElementById(`gqr-${s.token}`), { text: guestUrl(s), width: 320, height: 320 });
   });
+}
+
+let sellersByToken = {};
+
+/** 손님용 QR 주소: 셀러 토큰이 아닌 공개 키라서, 찍어도 셀러 화면에는 못 들어간다 */
+function guestUrl(s) {
+  return `${BASE_URL}/feed?seller=${s.public_key}`;
+}
+
+/** 인쇄용 QR 이미지: 흰 여백 + 아래에 셀러 이름·용도를 적어서 PNG로 저장 */
+function downloadQr(token) {
+  const s = sellersByToken[token];
+  if (!s || typeof QRCode === 'undefined') return;
+  const holder = document.createElement('div');
+  new QRCode(holder, { text: guestUrl(s), width: 600, height: 600, correctLevel: QRCode.CorrectLevel.M });
+  const qrCanvas = holder.querySelector('canvas');
+  const W = 720, H = 860;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(qrCanvas, 60, 60, 600, 600);
+  ctx.fillStyle = '#111';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 40px sans-serif';
+  const booth = s.booth_number ? boothText(s.booth_number) : '';
+  ctx.fillText(`${s.seller_name}${booth ? ' · ' + booth + (booth.endsWith('부스') ? '' : ' 부스') : ''}`, W / 2, 730);
+  ctx.font = '30px sans-serif';
+  ctx.fillStyle = '#555';
+  ctx.fillText('📷 찍으면 이 부스 상품을 볼 수 있어요', W / 2, 790);
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = `${s.seller_name}_손님용_QR.png`;
+  a.click();
 }
 
 function toggleSellerEdit(token) {

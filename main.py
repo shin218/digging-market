@@ -480,6 +480,12 @@ def item_image_paths(item) -> list:
     return paths or ([item["image_path"]] if item.get("image_path") else [])
 
 
+def seller_public_key(token: str) -> str:
+    """손님용 QR·링크에 쓰는 셀러 식별자. 토큰을 되돌릴 수 없게 줄인 값이라 공개해도 관리 권한이 없다.
+    셀러 이름·부스가 바뀌어도 그대로라 이미 인쇄한 QR이 계속 맞는다."""
+    return hashlib.sha256(("seller-key:" + token).encode()).hexdigest()[:10]
+
+
 def public_item(row, now: Optional[datetime] = None) -> dict:
     """
     외부에 내보내는 상품 응답.
@@ -495,6 +501,8 @@ def public_item(row, now: Optional[datetime] = None) -> dict:
     else:
         item["display_price"] = item["price"]
     item["images"] = item_image_paths(item)
+    if item.get("seller_token"):
+        item["seller_key"] = seller_public_key(item["seller_token"])
     for field in PRIVATE_ITEM_FIELDS:
         item.pop(field, None)
     return item
@@ -1152,6 +1160,7 @@ def list_sellers():
     sellers = [dict(row) for row in rows]
     for s in sellers:
         s["item_count"] = item_counts.get(s["token"], 0)  # 관리자 '상품 적은 순' 정렬·표시용
+        s["public_key"] = seller_public_key(s["token"])  # 손님용 QR (/feed?seller=)
 
     # 규칙 도입 전에 이미 들어간 중복 데이터(부스/인스타)를 관리자가 알아볼 수 있게 표시
     counts = {field: {} for field in BLOCKING_FIELDS}

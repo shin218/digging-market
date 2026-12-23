@@ -38,6 +38,8 @@
       <span class="tag selectable" id="my-activity-toggle" style="white-space:nowrap;">📌 내 입찰·구매·문의<span class="reply-dot" id="reply-dot" hidden></span></span>
     </div>
 
+    <div class="seller-filter" id="seller-filter" hidden></div>
+
     <div class="list-options">
       <label class="avail-toggle">
         <input type="checkbox" id="available-only" />
@@ -101,6 +103,8 @@ if (params.get('category')) {
 if (params.get('liked') === '1') {
   likedOnly = true;
 }
+// 부스에 붙은 '손님용 QR'로 들어오면 그 셀러 상품만 보여준다 (?seller=공개 키, 토큰 아님)
+let sellerFilter = /^[0-9a-f]{10}$/.test(params.get('seller') || '') ? params.get('seller') : null;
 // 메인 진열대에서 상품을 누르고 들어오면 그 상품 상세를 바로 연다
 let pendingOpenItem = params.get('item');
 // 셀러가 '내 상품'에서 자기 판매글을 미리보기로 연 경우: 조회수를 세지 않고 버튼도 눌리지 않게 한다
@@ -280,6 +284,7 @@ async function loadCategoryFilters() {
     categoryFilterSlot.innerHTML = '';
   }
   bindFilterTags();
+  syncSellerChips();
 }
 
 // 필터는 OR 조건: 카테고리를 고르고 '찜한 것'도 켜면 [그 카테고리 상품] + [찜한 상품]을 합쳐서 보여준다.
@@ -352,7 +357,8 @@ async function loadItems() {
     // 예약중·판매완료 상품도 목록에 남긴다 (구매/입찰 버튼만 막음). 유찰된 경매는 제외
     const params = new URLSearchParams({ status: 'available,reserved,sold_out' });
     // 찜이 켜져 있으면 다른 카테고리의 찜 상품도 보여야 하므로 카테고리로 미리 거르지 않는다
-    if (currentCategory !== '전체' && currentCategory !== BEST && !likedOnly) params.set('category', currentCategory);
+    // 셀러 화면(손님용 QR)에선 카테고리를 브라우저에서 거른다: 그 셀러가 가진 카테고리 칩만 남기려면 전체 목록이 필요
+    if (currentCategory !== '전체' && currentCategory !== BEST && !likedOnly && !sellerFilter) params.set('category', currentCategory);
     params.set('sort', 'recent');  // 상태와 상관없이 등록순: 예약중·판매완료가 중간중간 섞인다
     url = `/api/items?${params}`;
   }
@@ -404,7 +410,14 @@ function renderList() {
   const listEl = document.getElementById('item-list');
   const q = searchQuery.trim();
   const isBest = currentCategory === BEST;
+  renderSellerFilter();
   let items = currentItems.filter(item => matchesSearch(item, q));
+  if (sellerFilter) {
+    items = items.filter(item => item.seller_key === sellerFilter);
+    if (currentCategory !== '전체' && currentCategory !== BEST && !likedOnly) {
+      items = items.filter(item => item.category === currentCategory);
+    }
+  }
   if (availableOnly) items = items.filter(item => item.status === 'available');
   if (isBest) {
     // 예약중·판매완료도 인기 목록엔 남긴다 ('잘 나가는 물건'이라는 신호). 찜·조회가 하나도 없는 건 제외
@@ -414,7 +427,9 @@ function renderList() {
   }
 
   if (items.length === 0) {
-    if (isBest && !q) {
+    if (sellerFilter && !q && !availableOnly && currentCategory === '전체') {
+      listEl.innerHTML = '<div class="empty-state">이 셀러의 상품이 아직 없어요.</div>';
+    } else if (isBest && !q) {
       listEl.innerHTML = `<div class="empty-state">${availableOnly ? '지금 구매 가능한 인기 상품이 없어요.' : '아직 인기 상품을 모으는 중이에요.<br>찜·조회가 쌓이면 여기에 모여요 🔥'}</div>`;
     } else if (availableOnly && !q) {
       listEl.innerHTML = '<div class="empty-state">지금 구매 가능한 상품이 없어요.</div>';
@@ -448,6 +463,44 @@ function renderList() {
   });
 
   bindLikeButtons();
+}
+
+/** 셀러 화면에선 그 셀러가 가진 카테고리 칩만 보인다 (LP만 파는 셀러면 '의류' 칩은 숨김) */
+function syncSellerChips() {
+  const cats = sellerFilter
+    ? new Set(currentItems.filter(item => item.seller_key === sellerFilter).map(item => item.category))
+    : null;
+  document.querySelectorAll('#category-filter-slot .tag[data-value]').forEach(tag => {
+    tag.hidden = !!cats && !cats.has(tag.dataset.value);
+  });
+}
+
+/** 손님용 QR로 들어왔을 때 맨 위 안내: '○○ · 3번 부스의 상품' + 전체 보기 */
+let sellerQrTracked = false;
+function renderSellerFilter() {
+  const box = document.getElementById('seller-filter');
+  syncSellerChips();
+  if (!sellerFilter) { box.hidden = true; return; }
+  const mine = currentItems.filter(item => item.seller_key === sellerFilter);
+  const sample = mine[0];
+  const label = sample
+    ? `<b>${escapeHtml(sample.seller_name || '')}</b>${sample.booth_number ? ' · ' + boothLabel(sample.booth_number) : ''}`
+    : '<b>이 셀러</b>';
+  box.innerHTML = `<span>🛍️ ${label}의 상품 ${mine.length}개</span>` +
+    '<button type="button" class="seller-filter-clear" id="seller-filter-clear">전체 상품 보기</button>';
+  box.hidden = false;
+  document.getElementById('seller-filter-clear').addEventListener('click', () => {
+    sellerFilter = null;
+    const url = new URL(location.href);
+    url.searchParams.delete('seller');
+    history.replaceState(null, '', url);
+    syncSellerChips();
+    loadItems();  // 카테고리를 서버에서 다시 거르도록 새로 불러온다
+  });
+  if (!sellerQrTracked && typeof dmTrack === 'function') {
+    sellerQrTracked = true;
+    dmTrack('seller_qr_open', { seller_key: sellerFilter, seller_name: sample ? sample.seller_name : '' });
+  }
 }
 
 function setAvailableOnly(on) {
