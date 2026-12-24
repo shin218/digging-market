@@ -22,7 +22,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, BackgroundTasks
 from fastapi.responses import Response, FileResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -296,6 +296,9 @@ def init_db():
     # 남은 수량 (고정가만). 2개 이상이면 즉시구매 없이 문의로 거래하고, 셀러가 팔릴 때마다 직접 줄인다
     if "quantity" not in existing_cols:
         conn.execute("ALTER TABLE items ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1")
+    # 상품 공유 버튼으로 공유(또는 링크 복사)한 횟수 — 관리자·셀러에게 보여준다
+    if "shares" not in existing_cols:
+        conn.execute("ALTER TABLE items ADD COLUMN shares INTEGER NOT NULL DEFAULT 0")
 
     # 입찰 기록은 insert-only (수정/취소 없음)
     conn.execute(
@@ -1367,6 +1370,18 @@ def count_item_view(item_id: str):
     return {"ok": True}
 
 
+@app.post("/api/items/{item_id}/share")
+def count_item_share(item_id: str):
+    """손님이 상세의 [공유]로 공유창을 열어 보냈거나 링크를 복사했을 때 1 증가"""
+    conn = get_db()
+    cur = conn.execute("UPDATE items SET shares = shares + 1 WHERE id = ?", (item_id,))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다")
+    return {"ok": True}
+
+
 @app.post("/api/items/{item_id}/like")
 def toggle_like(item_id: str, payload: LikeToggle):
     conn = get_db()
@@ -1983,7 +1998,8 @@ def remove_image_files(image_path: str) -> None:
     name = Path(image_path or "").name
     if not name:
         return
-    for path in [UPLOAD_DIR / name] + [resized_path(size, name) for size in IMAGE_SIZES]:
+    og_copy = UPLOAD_DIR / "resized" / "og" / (Path(name).stem + ".jpg")  # 공유 미리보기용 JPEG
+    for path in [UPLOAD_DIR / name, og_copy] + [resized_path(size, name) for size in IMAGE_SIZES]:
         try:
             if path.is_file():
                 path.unlink()
@@ -2503,7 +2519,8 @@ ASSET_VERSION = _asset_version()
 ASSET_LINK = re.compile(r'((?:href|src)="/static/[^"?]+\.(?:css|js))"')
 
 
-def render_page(filename: str, status_code: int = 200, seller_token: Optional[str] = None) -> HTMLResponse:
+def render_page(filename: str, status_code: int = 200, seller_token: Optional[str] = None,
+                og: Optional[dict] = None) -> HTMLResponse:
     """정적 HTML에 현재 마켓의 이름·색·테마를 입혀서 내려준다.
     seller_token이 있으면(셀러 화면) 홈 화면에 추가했을 때 그 셀러의 문의 화면으로 열리는 manifest를 건다."""
     market_id = current_market_id()
@@ -2522,6 +2539,13 @@ def render_page(filename: str, status_code: int = 200, seller_token: Optional[st
         )
     page = page.replace('href="/static/manifest.json"', f'href="{manifest_href}"')
     page = page.replace("<body>", f'<body data-market="{market_id}">', 1)
+    if og:  # 링크 미리보기 (카톡·인스타가 읽는 태그)
+        tags = "".join(
+            f'<meta property="og:{k}" content="{html.escape(str(v))}" />\n' for k, v in og.items() if v
+        ) + '<meta property="og:type" content="website" />\n<meta name="twitter:card" content="summary_large_image" />\n'
+        if og.get("description"):
+            tags += f'<meta name="description" content="{html.escape(og["description"])}" />\n'
+        page = page.replace("</head>", tags + "</head>", 1)
 
     theme_dir = THEMES_DIR / market_id
     if (theme_dir / "icons" / "favicon.png").exists():  # 마켓별 파비콘·홈 화면 아이콘
@@ -2585,8 +2609,126 @@ def serve_service_worker():
 
 
 @app.get("/")
-def serve_index():
-    return render_page("index.html")
+def serve_index(request: Request):
+    market = current_market()
+    event = get_event_settings()
+    desc = " · ".join(x for x in (event.get("event_date"), event.get("event_place")) if x) or market["description"]
+    return render_page("index.html", og={
+        "title": market["name"],
+        "description": desc + " — 셀러들의 물건을 미리 구경해보세요",
+        "image": site_url(request) + "/og/market.jpg",
+        "url": site_url(request) + "/",
+    })
+
+
+# ---------------- 공유 링크 (카톡 등 미리보기) ----------------
+# 카톡·인스타는 자바스크립트를 실행하지 않고 HTML의 og 태그만 읽는다.
+# 그래서 상품 공유는 /i/{상품ID} 로 보내고, 여기서 og 태그(사진·이름·가격)를 담은 페이지를 내려준 뒤 상세로 넘긴다.
+OG_DIR = UPLOAD_DIR / "resized" / "og"
+
+
+def site_url(request: Request) -> str:
+    """미리보기 이미지는 전체 주소(https://…)여야 한다. Render 뒤에서는 요청이 http로 보일 수 있어 사이트 주소를 우선"""
+    site = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
+    if site.startswith("https://"):
+        return site
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    return f"{proto}://{request.headers.get('host') or request.url.netloc}"
+
+
+def make_og_jpeg(src: Path, dest: Path, max_side: int = 1200, background: str = "#FFFFFF") -> bool:
+    """미리보기용 JPEG (카톡은 WebP 미리보기를 안 띄울 수 있어 JPEG로). 투명 배경은 지정색으로 채운다"""
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(src) as img:
+            img = ImageOps.exif_transpose(img)
+            img.thumbnail((max_side, max_side), Image.LANCZOS)
+            if img.mode in ("RGBA", "LA", "P"):
+                img = img.convert("RGBA")
+                bg = Image.new("RGB", img.size, background)
+                bg.paste(img, mask=img.split()[-1])
+                img = bg
+            else:
+                img = img.convert("RGB")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:6]}.tmp")
+            img.save(tmp, "JPEG", quality=82, optimize=True)
+            tmp.replace(dest)
+        return True
+    except Exception:
+        return False
+
+
+@app.get("/og/market.jpg")
+def og_market_image():
+    """마켓 메인 링크 미리보기 이미지: 각 마켓 첫 화면의 그림"""
+    market_id = current_market_id()
+    candidates = {"26": "santa.webp", "25": "print-1.jpg"}
+    src = THEMES_DIR / market_id / candidates.get(market_id, "")
+    if not src.is_file():
+        src = THEMES_DIR / market_id / "icons" / "icon-512.png"
+    if not src.is_file():
+        src = BASE_DIR / "static" / "icons" / "icon-512.png"
+    dest = OG_DIR / f"market-{market_id}.jpg"
+    if dest.is_file() or make_og_jpeg(src, dest, background=current_market()["background_color"]):
+        return FileResponse(dest, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+    return FileResponse(src)
+
+
+@app.get("/og/item/{filename}")
+def og_item_image(filename: str):
+    if not SAFE_IMAGE_NAME.match(filename):
+        raise HTTPException(status_code=404, detail="Not Found")
+    src = UPLOAD_DIR / filename
+    if not src.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+    dest = OG_DIR / (Path(filename).stem + ".jpg")
+    if dest.is_file() or make_og_jpeg(src, dest):
+        return FileResponse(dest, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    return FileResponse(src)
+
+
+@app.get("/i/{item_id}")
+def share_item(item_id: str, request: Request):
+    """상품 공유 링크: 미리보기(og) 태그를 담은 짧은 페이지 → 둘러보기 상세로 바로 이동"""
+    conn = get_db()
+    row = conn.execute("SELECT * FROM item_view WHERE id = ?", (item_id,)).fetchone()
+    conn.close()
+    target = f"/feed?item={quote(item_id, safe='')}" if row else "/feed"
+    if not row:
+        return RedirectResponse(target, status_code=302)
+    item = dict(row)
+    market = current_market()
+    base = site_url(request)
+    prefix = {"reserved": "[예약중] ", "sold_out": "[판매완료] "}.get(item["status"], "")
+    price = item.get("buy_now_price") if item.get("sale_type") == "auction" and item.get("buy_now_price") else item.get("price")
+    title = f"{prefix}{item['title']} · {won_text(price or 0)}"
+    seller = item.get("seller_name") or ""
+    booth = f" · {item['booth_number']}번 부스" if item.get("booth_number") and str(item["booth_number"]).isdigit() else ""
+    desc = f"{seller}{booth} — {market['name']}"
+    image = item_image_paths(item)[0] if item_image_paths(item) else item.get("image_path")
+    m = re.match(r"^/uploads/([^/?#]+)$", image or "")
+    og_image = f"{base}/og/item/{m.group(1)}" if m else f"{base}/og/market.jpg"
+    e = html.escape
+    page = f"""<!DOCTYPE html>
+<html lang="ko"><head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{e(title)}</title>
+<meta name="description" content="{e(desc)}" />
+<meta property="og:type" content="product" />
+<meta property="og:site_name" content="{e(market['name'])}" />
+<meta property="og:title" content="{e(title)}" />
+<meta property="og:description" content="{e(desc)}" />
+<meta property="og:image" content="{e(og_image)}" />
+<meta property="og:url" content="{e(base + '/i/' + item_id)}" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta http-equiv="refresh" content="0; url={e(target)}" />
+</head><body>
+<p><a href="{e(target)}">상품 보러 가기</a></p>
+<script>location.replace({json.dumps(target)});</script>
+</body></html>"""
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/sell")

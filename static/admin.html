@@ -305,7 +305,7 @@ function renderAdminItems() {
   const items = adminItems.filter(i => adminItemFilter === 'all' || i.status === adminItemFilter);
   const sellerCount = new Set(adminItems.map(i => `${i.seller_name}|${i.booth_number}`)).size;
   document.getElementById('admin-items-summary').textContent =
-    `상품 ${adminItems.length}개 · 셀러 ${sellerCount}명 · 찜 ${adminItems.reduce((n, i) => n + (i.likes || 0), 0)} · 조회 ${adminItems.reduce((n, i) => n + (i.views || 0), 0)}`;
+    `상품 ${adminItems.length}개 · 셀러 ${sellerCount}명 · 찜 ${adminItems.reduce((n, i) => n + (i.likes || 0), 0)} · 조회 ${adminItems.reduce((n, i) => n + (i.views || 0), 0)} · 공유 ${adminItems.reduce((n, i) => n + (i.shares || 0), 0)}`;
   if (!items.length) {
     listEl.innerHTML = '<div class="empty-state">해당하는 상품이 없어요.</div>';
     return;
@@ -330,7 +330,7 @@ function renderAdminItems() {
           </span>
           <span class="admin-item-side">
             <span class="status-chip status-${i.status}">${ITEM_STATUS[i.status] || i.status}</span>
-            <small>♥ ${i.likes || 0} · 👀 ${i.views || 0}</small>
+            <small>♥ ${i.likes || 0} · 👀 ${i.views || 0} · ↗ ${i.shares || 0}</small>
           </span>
         </a>`).join('')}
     </section>`).join('');
