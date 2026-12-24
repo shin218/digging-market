@@ -2427,3 +2427,16 @@ body.ai-busy { overflow: hidden; }
 
 /* 셀러 화면(손님용 QR)에서 그 셀러에게 없는 카테고리 칩 숨김 */
 .filter-row .tag[hidden] { display: none; }
+
+/* ---- 상품 상세: 공유 버튼 (닫기 버튼 왼쪽, 같은 모양의 알약) ---- */
+.modal-close.modal-share {
+  right: 52px;
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}

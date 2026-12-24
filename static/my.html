@@ -412,7 +412,7 @@ function renderItemCard(item) {
         <div style="flex:1; min-width:0;">
           <p style="margin:0; font-weight:600; font-size:13px;"><a class="item-preview-link item-preview-title" href="${previewUrl(item)}">${escapeHtml(item.title)} <span class="item-preview-hint">미리보기 ›</span></a></p>
           <p style="margin:3px 0 0; font-size:12px; color:var(--muted);">${saleInfoHtml(item)}</p>
-          <p class="item-stats">👀 조회 ${item.views || 0} · ♥ ${item.likes || 0}</p>
+          <p class="item-stats">👀 조회 ${item.views || 0} · ♥ ${item.likes || 0} · ↗ 공유 ${item.shares || 0}</p>
           ${quantityControlHtml(item)}
         </div>
         ${statusControlHtml(item)}

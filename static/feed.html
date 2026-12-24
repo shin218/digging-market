@@ -63,6 +63,10 @@
   <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="상품 상세">
     <div class="modal-header">
       <span class="modal-handle"></span>
+      <button type="button" class="modal-close modal-share" aria-label="공유하기" onclick="shareItem()">
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span>공유</span>
+      </button>
       <button type="button" class="modal-close" aria-label="닫기" onclick="closeDetail()">
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1l12 12M13 1L1 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       </button>
@@ -1044,6 +1048,57 @@ function renderFixedDetail(item) {
     checkMyPurchase(item); // 내가 산 상품이면 안내를 '구매 확정'으로 교체
   }
   body.innerHTML = html;
+}
+
+/**
+ * 상품 공유: 미리보기(사진·이름·가격)가 붙는 짧은 주소 /i/{상품ID}
+ * 폰이면 기본 공유창(카톡·인스타 DM·문자), 안 되면 링크 복사
+ */
+async function shareItem() {
+  const item = detailItem;
+  if (!item) return;
+  const url = `${location.origin}/i/${encodeURIComponent(item.id)}`;
+  const text = `${item.title} · ${won(item.display_price)}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: item.title, text, url });
+      dmTrack('item_share', { item_id: item.id, method: 'share_sheet' });
+      countShare(item.id);
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;  // 공유창을 닫은 것
+    }
+  }
+  if (await copyText(url)) {
+    showToast('링크를 복사했어요. 카톡에 붙여넣어 보내보세요');
+    dmTrack('item_share', { item_id: item.id, method: 'copy' });
+    countShare(item.id);
+  } else {
+    prompt('아래 링크를 길게 눌러 복사하세요', url);
+  }
+}
+
+function countShare(itemId) {
+  fetch(`/api/items/${encodeURIComponent(itemId)}/share`, { method: 'POST' }).catch(() => {});
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e2) {}
+    ta.remove();
+    return ok;
+  }
 }
 
 /** 내가 예약한 고정가 상품: 셀러가 판매완료로 닫기 전까지는 스스로 취소할 수 있다 */
