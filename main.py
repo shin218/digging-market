@@ -1114,6 +1114,142 @@ def create_seller(payload: SellerCreate):
     return {"token": token, "sell_url": f"/sell?token={token}", "warnings": warnings}
 
 
+# ---------------- 다른 마켓에서 셀러 가져오기 ----------------
+# 25일 마켓에 참여한 셀러가 26일에도 나올 때: 25일 '손님용 QR 링크'만 붙여넣으면
+# 그 셀러의 판매중 상품을 사진째 이 마켓으로 복사한다. 상대 마켓의 공개 목록·사진만 읽으므로 그쪽은 건드리지 않는다.
+IMPORT_HOST_SUFFIXES = (".onrender.com",)  # 가져올 수 있는 사이트 (아무 주소나 서버가 받아오지 않도록)
+_import_jobs: dict = {}
+
+
+def _fetch(url: str, limit: int = 30 * 1024 * 1024) -> bytes:
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "digging-market-import/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as res:
+        data = res.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("too large")
+    return data
+
+
+def parse_import_source(source_url: str) -> tuple:
+    """'https://xxx.onrender.com/feed?seller=abcdef1234' → (출처 주소, 셀러 공개 키)"""
+    from urllib.parse import urlparse, parse_qs
+    u = urlparse((source_url or "").strip())
+    key = (parse_qs(u.query).get("seller") or [""])[0]
+    host = (u.hostname or "").lower()
+    if os.environ.get("DM_ALLOW_LOCAL_IMPORT") == "1" and host in ("localhost", "127.0.0.1") and re.fullmatch(r"[0-9a-f]{10}", key):
+        return f"http://{host}:{u.port}", key  # 로컬 개발용 (운영 서버엔 이 환경변수를 넣지 않는다)
+    if u.scheme != "https" or not host.endswith(IMPORT_HOST_SUFFIXES) or not re.fullmatch(r"[0-9a-f]{10}", key):
+        raise HTTPException(status_code=400, detail="가져올 마켓의 '손님용 QR 링크'를 그대로 붙여넣어 주세요")
+    return f"https://{host}", key
+
+
+class SellerImportIn(BaseModel):
+    source_url: str
+    booth_number: str
+    contact_link: str = ""
+    contact_phone: str = ""
+    seller_name: str = ""  # 비우면 가져오는 마켓의 이름 그대로
+
+
+@app.post("/api/admin/import-seller")
+def import_seller(payload: SellerImportIn):
+    origin, key = parse_import_source(payload.source_url)
+    if origin.rstrip("/") == os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/"):
+        raise HTTPException(status_code=400, detail="지금 이 마켓의 링크예요. 다른 마켓의 손님용 QR 링크를 넣어주세요")
+    try:
+        all_items = json.loads(_fetch(f"{origin}/api/items?status=available&sort=recent"))
+        categories = {c["name"]: c.get("icon") or "📦" for c in json.loads(_fetch(f"{origin}/api/categories"))}
+    except Exception:
+        raise HTTPException(status_code=502, detail="가져올 마켓에 연결하지 못했어요. 링크를 확인하거나 잠시 후 다시 해주세요")
+    # 판매중인 고정가 상품만 (판매완료·예약중·경매는 옮기지 않는다)
+    items = [i for i in all_items if i.get("seller_key") == key and i.get("sale_type", "fixed") != "auction"]
+    if not items:
+        raise HTTPException(status_code=404, detail="그 셀러의 판매중 상품을 찾지 못했어요")
+    seller_name, booth_number, contact_link, contact_phone = clean_seller_fields(
+        payload.seller_name or items[0].get("seller_name") or "", payload.booth_number,
+        payload.contact_link, payload.contact_phone,
+    )
+    token = str(uuid.uuid4())[:10]
+    with write_tx() as tx:
+        warnings = check_seller_conflicts(tx, seller_name, booth_number, contact_link, None, contact_phone)
+        tx.execute(
+            "INSERT INTO sellers (token, seller_name, booth_number, contact_link, contact_phone) VALUES (?, ?, ?, ?, ?)",
+            (token, seller_name, booth_number, contact_link, contact_phone),
+        )
+    job_id = uuid.uuid4().hex[:8]
+    _import_jobs[job_id] = {"total": len(items), "imported": 0, "failed": 0, "done": False,
+                            "token": token, "seller_name": seller_name, "new_categories": []}
+    threading.Thread(target=_run_import, args=(job_id, origin, items, categories, token), daemon=True).start()
+    return {"job_id": job_id, "token": token, "seller_name": seller_name, "total": len(items), "warnings": warnings}
+
+
+@app.get("/api/admin/import-seller/{job_id}")
+def import_seller_status(job_id: str):
+    job = _import_jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="가져오기 작업을 찾을 수 없어요")
+    return job
+
+
+def _run_import(job_id: str, origin: str, items: list, source_categories: dict, token: str):
+    job = _import_jobs[job_id]
+    seller = get_seller_by_token(token)
+    base_time = now_utc()
+    try:
+        conn = get_db()
+        existing_cats = {r["name"] for r in conn.execute("SELECT name FROM categories")}
+        conn.close()
+        for n, src in enumerate(items):
+            try:
+                category = src.get("category") or "기타"
+                if category not in existing_cats:
+                    # 이 마켓에 없는 카테고리면 같은 이름·아이콘으로 만들어 준다 (맨 뒤에)
+                    with write_tx() as tx:
+                        nxt = tx.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 m FROM categories").fetchone()["m"]
+                        tx.execute("INSERT OR IGNORE INTO categories (id, name, icon, sort_order) VALUES (?, ?, ?, ?)",
+                                   (uuid.uuid4().hex[:8], category, source_categories.get(category, "📦"), nxt))
+                    existing_cats.add(category)
+                    job["new_categories"].append(category)
+
+                item_id = str(uuid.uuid4())[:8]
+                names = []
+                for k, path in enumerate((src.get("images") or [src.get("image_path")])[:MAX_PHOTOS]):
+                    if not path or not str(path).startswith("/uploads/"):
+                        continue
+                    master = make_master_jpeg(_fetch(origin + path))
+                    if master is None:
+                        continue
+                    name = f"{item_id}.jpg" if k == 0 else f"{item_id}-{k}.jpg"
+                    (UPLOAD_DIR / name).write_bytes(master)
+                    prepare_resized_images(name)
+                    names.append(name)
+                if not names:
+                    raise ValueError("no photo")
+                # 원래 순서(최근 등록이 위)를 지키도록 등록 시각을 1초씩 벌린다
+                created = (base_time - timedelta(seconds=n)).strftime("%Y-%m-%d %H:%M:%S")
+                with write_tx() as tx:
+                    tx.execute(
+                        """
+                        INSERT INTO items
+                        (id, seller_token, seller_name, booth_number, category, title, description, price, image_path,
+                         contact_link, sale_type, buy_now_price, auction_end_at, images, quantity, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fixed', NULL, NULL, ?, ?, ?)
+                        """,
+                        (item_id, token, seller["seller_name"], seller["booth_number"], category,
+                         (src.get("title") or "")[:100], src.get("description") or "", int(src.get("price") or 0),
+                         f"/uploads/{names[0]}", seller["contact_link"],
+                         json.dumps([f"/uploads/{x}" for x in names]), max(1, int(src.get("quantity") or 1)), created),
+                    )
+                job["imported"] += 1
+            except Exception as e:
+                job["failed"] += 1
+                print(f"[가져오기] 상품 실패 {src.get('id')}: {type(e).__name__}: {e}", flush=True)
+    finally:
+        job["done"] = True
+        print(f"[가져오기] {job['seller_name']}: {job['imported']}/{job['total']}개 완료, 실패 {job['failed']}", flush=True)
+
+
 class SellerAdminUpdate(BaseModel):
     seller_name: str
     booth_number: str
