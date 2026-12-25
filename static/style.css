@@ -2440,3 +2440,17 @@ body.ai-busy { overflow: hidden; }
   font-size: 13px;
   font-weight: 600;
 }
+
+/* ---- 관리자: 다른 마켓에서 셀러 가져오기 ---- */
+.import-box {
+  margin: 0 0 24px;
+  padding: 12px 14px;
+  border: 0.5px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+.import-box summary { cursor: pointer; font-size: 14px; font-weight: 700; }
+.import-progress { margin-top: 12px; font-size: 13px; }
+.import-progress p { margin: 0 0 8px; line-height: 1.5; }
+.import-bar { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.import-bar span { display: block; height: 100%; width: 0; background: var(--brand); transition: width 0.3s ease; }
